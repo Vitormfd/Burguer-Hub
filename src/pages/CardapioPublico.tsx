@@ -364,10 +364,15 @@ export default function CardapioPublico() {
     return produtos.filter((p) => p.nome.toLowerCase().includes(q) || (p.descricao || "").toLowerCase().includes(q));
   }, [produtos, busca]);
 
+  // Produtos que o dono marcou como destaque no painel têm prioridade.
+  // Sem nenhum marcado, a faixa mostra os mais vendidos (ou as promoções).
+  const destaquesDoDono = useMemo(() => produtos.filter((p) => p.destaque), [produtos]);
+  const usandoDestaquesDoDono = destaquesDoDono.length > 0;
   const maisPedidos = useMemo(() => {
+    if (destaquesDoDono.length) return destaquesDoDono;
     const top = produtos.filter((p) => topSellers.has(p.id));
     return top.length ? top : promocoes.slice(0, 6);
-  }, [produtos, topSellers, promocoes]);
+  }, [produtos, topSellers, promocoes, destaquesDoDono]);
 
   const bannerSlides = useMemo((): CarrosselSlide[] => {
     const configuradas = getCarrosselSlides(cfg);
@@ -1610,7 +1615,7 @@ export default function CardapioPublico() {
               )}
             </div>
 
-            <h2 className="text-[16px] sm:text-[17px] font-semibold mb-2 text-center tracking-tight">Mais Pedidos</h2>
+            <h2 className="text-[16px] sm:text-[17px] font-semibold mb-2 text-center tracking-tight">{usandoDestaquesDoDono ? "⭐ Destaques" : "Mais Pedidos"}</h2>
             <div className="mx-auto w-full max-w-[700px] flex gap-3 overflow-x-auto no-scrollbar pb-1">
               {maisPedidos.map((p, i) => (
                 <article key={`top-${p.id}`} onClick={() => aberta && openAdd(p)} className="shrink-0 w-[132px] cursor-pointer">
@@ -1620,7 +1625,7 @@ export default function CardapioPublico() {
                     ) : (
                       <div className="w-full h-full grid place-items-center"><UtensilsCrossed className="w-7 h-7 opacity-35" /></div>
                     )}
-                    {i === 0 && <span className="absolute top-1.5 left-1.5 bg-amber-100 text-amber-700 text-[10px] font-semibold px-1.5 py-0.5 rounded-full">🔥 O favorito!</span>}
+                    {i === 0 && !usandoDestaquesDoDono && <span className="absolute top-1.5 left-1.5 bg-amber-100 text-amber-700 text-[10px] font-semibold px-1.5 py-0.5 rounded-full">🔥 O favorito!</span>}
                   </div>
                   <div className="pt-1 px-0.5">
                     <h3 className="font-semibold text-[12px] leading-4 line-clamp-2 min-h-[24px] uppercase tracking-tight text-zinc-800">{p.nome}</h3>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, Minus, Plus } from "lucide-react";
+import { Check, ChevronLeft, Clock, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -20,6 +20,8 @@ interface Props {
   fallbackAllGroups?: boolean;
   /** Show one screen per linked group (public menu) instead of one long list (staff). */
   stepped?: boolean;
+  /** Store is closed: show the product read-only with this notice instead of the add button. */
+  fechadoMsg?: string;
 }
 
 type Selections = Record<string, Record<string, number>>;
@@ -33,6 +35,7 @@ export default function ProdutoCascadeDialog({
   color,
   fallbackAllGroups,
   stepped,
+  fechadoMsg,
 }: Props) {
   // Keep showing the last product while the close animation runs (the parent clears it at once).
   const ultimoProduto = useRef(produtoProp);
@@ -62,11 +65,16 @@ export default function ProdutoCascadeDialog({
     setGrupos([]);
     setStep(0);
 
+    if (fechadoMsg) {
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     loadGruposProduto(produto.id, { fallbackAllAvailable: fallbackAllGroups })
       .then((data) => setGrupos(data.filter((g) => g.disponivel)))
       .finally(() => setLoading(false));
-  }, [open, produto, fallbackAllGroups]);
+  }, [open, produto, fallbackAllGroups, fechadoMsg]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
@@ -261,7 +269,7 @@ export default function ProdutoCascadeDialog({
 
         <div className="text-xl font-bold text-primary">{brl(precoBase)}</div>
 
-        {renderQuantidade()}
+        {!fechadoMsg && renderQuantidade()}
       </div>
     );
 
@@ -556,7 +564,9 @@ export default function ProdutoCascadeDialog({
             </>
           )}
 
-          {!loading && !useSteps && (
+          {!loading && !useSteps && fechadoMsg && renderProduto()}
+
+          {!loading && !useSteps && !fechadoMsg && (
             <>
               {renderProduto()}
               {grupos.map((grupo) => renderGrupo(grupo))}
@@ -566,7 +576,17 @@ export default function ProdutoCascadeDialog({
           )}
         </div>
 
-        {!loading && useSteps ? (
+        {fechadoMsg ? (
+          <div className="border-t p-4 space-y-3">
+            <div className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-700">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{fechadoMsg}</span>
+            </div>
+            <Button className="w-full" variant="outline" onClick={onClose}>
+              Entendi
+            </Button>
+          </div>
+        ) : !loading && useSteps ? (
           renderStepFooter()
         ) : (
           <div className="border-t p-4 space-y-2">

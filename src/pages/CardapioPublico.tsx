@@ -34,6 +34,8 @@ import {
   Copy,
   Loader2,
   ArrowLeft,
+  Timer,
+  ChevronRight,
 } from "lucide-react";
 import {
   calcularTaxaEntrega,
@@ -175,6 +177,48 @@ const writeCheckoutProfileCache = (phone: string, data: Omit<CachedCheckoutProfi
   }
 };
 
+// Cart kept in the browser so a reload or a trip to WhatsApp does not empty it.
+// Only ids and choices are stored; prices are re-read from the current menu on restore.
+const CART_CACHE_PREFIX = "burgerhub:cart:v1:";
+const CART_CACHE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+type CachedCartItem = {
+  produtoId: string;
+  quantidade: number;
+  observacao: string;
+  adicionais: CartItem["adicionais"];
+};
+
+const readCartCache = (storeKey: string): CachedCartItem[] => {
+  try {
+    const raw = localStorage.getItem(CART_CACHE_PREFIX + storeKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { savedAt?: number; items?: CachedCartItem[] };
+    if (!parsed?.savedAt || Date.now() - parsed.savedAt > CART_CACHE_MAX_AGE_MS) return [];
+    return Array.isArray(parsed.items) ? parsed.items : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeCartCache = (storeKey: string, cart: CartItem[]) => {
+  try {
+    if (cart.length === 0) {
+      localStorage.removeItem(CART_CACHE_PREFIX + storeKey);
+      return;
+    }
+    const items: CachedCartItem[] = cart.map((item) => ({
+      produtoId: item.produto.id,
+      quantidade: item.quantidade,
+      observacao: item.observacao,
+      adicionais: item.adicionais,
+    }));
+    localStorage.setItem(CART_CACHE_PREFIX + storeKey, JSON.stringify({ savedAt: Date.now(), items }));
+  } catch {
+    // Ignore storage limits/private mode
+  }
+};
+
 const normalizeBairroName = (value?: string | null) =>
   (value || "")
     .trim()
@@ -236,6 +280,8 @@ export default function CardapioPublico() {
   const [sucessoTempoRetirada, setSucessoTempoRetirada] = useState<number>(25);
 
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const catNavRef = useRef<HTMLDivElement>(null);
+  const catTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const produtosInicioRef = useRef<HTMLElement | null>(null);
   const [fidelidadeDialogOpen, setFidelidadeDialogOpen] = useState(false);
   const celebradosRef = useRef<Set<string>>(new Set());
@@ -307,6 +353,65 @@ export default function CardapioPublico() {
   }, [referencia]);
 
   const visitaOwnerId = (cfg as (Configuracao & { owner_id?: string | null }) | null)?.owner_id ?? null;
+
+  // Restore the saved cart once the menu is loaded, re-pricing everything from current data.
+  const cartRestoredRef = useRef(false);
+  useEffect(() => {
+    if (cartRestoredRef.current || !visitaOwnerId || produtos.length === 0) return;
+    const salvos = readCartCache(visitaOwnerId);
+    if (salvos.length === 0) {
+      cartRestoredRef.current = true;
+      return;
+    }
+
+    const porId = new Map(produtos.map((p) => [p.id, p]));
+    const adicionalIds = [...new Set(salvos.flatMap((s) => (s.adicionais || []).map((a) => a.adicionalId)))];
+
+    void (async () => {
+      let precosAdicionais = new Map<string, number>();
+      if (adicionalIds.length > 0) {
+        const { data, error } = await supabase.from("adicionais").select("id, preco, disponivel").in("id", adicionalIds);
+        if (error) {
+          cartRestoredRef.current = true;
+          return;
+        }
+        precosAdicionais = new Map((data || []).filter((a) => a.disponivel).map((a) => [a.id, Number(a.preco)]));
+      }
+
+      const restaurados: CartItem[] = [];
+      for (const salvo of salvos) {
+        const produto = porId.get(salvo.produtoId);
+        if (!produto) continue;
+        const adicionaisSalvos = salvo.adicionais || [];
+        const adicionais = adicionaisSalvos
+          .filter((a) => precosAdicionais.has(a.adicionalId))
+          .map((a) => ({ ...a, precoUnitario: precosAdicionais.get(a.adicionalId) ?? a.precoUnitario }));
+        // A choice that no longer exists would silently change the item: drop it instead.
+        if (adicionais.length !== adicionaisSalvos.length) continue;
+        const precoBaseUnit = precoEfetivo(produto);
+        const precoAdicionaisUnit = adicionais.reduce((sum, a) => sum + a.precoUnitario * a.quantidade, 0);
+        restaurados.push({
+          id: crypto.randomUUID(),
+          produto,
+          quantidade: Math.max(1, salvo.quantidade || 1),
+          observacao: salvo.observacao || "",
+          adicionais,
+          precoBaseUnit,
+          precoAdicionaisUnit,
+          precoUnit: precoBaseUnit + precoAdicionaisUnit,
+        });
+      }
+
+      cartRestoredRef.current = true;
+      if (restaurados.length === 0) writeCartCache(visitaOwnerId, []);
+      setCart((prev) => (prev.length > 0 || restaurados.length === 0 ? prev : restaurados));
+    })();
+  }, [visitaOwnerId, produtos]);
+
+  useEffect(() => {
+    if (!cartRestoredRef.current || !visitaOwnerId) return;
+    writeCartCache(visitaOwnerId, cart);
+  }, [cart, visitaOwnerId]);
 
   useEffect(() => {
     if (visitaOwnerId) registrarEtapaCardapio(visitaOwnerId, ETAPA_VISITA.abriu);
@@ -1101,17 +1206,48 @@ export default function CardapioPublico() {
   }, [bannerIndex, bannerSlides.length]);
 
   useEffect(() => {
-    const onScroll = () => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
       const target = produtosInicioRef.current;
-      if (!target) return;
-      const trigger = target.offsetTop - 120;
-      setShowStickyCats(window.scrollY >= trigger);
+      if (target) setShowStickyCats(window.scrollY >= target.offsetTop - 120);
+
+      // Scroll spy: the active tab is the last section whose top has passed under the sticky bar.
+      if (categorias.length === 0) return;
+      const noFim = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      let atual = categorias[0].id;
+      if (noFim) {
+        atual = categorias[categorias.length - 1].id;
+      } else {
+        for (const c of categorias) {
+          const el = sectionRefs.current[c.id];
+          if (el && el.getBoundingClientRect().top <= 140) atual = c.id;
+        }
+      }
+      setActiveCat(atual);
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
     };
 
-    onScroll();
+    update();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [categorias]);
+
+  // Keep the active tab visible in the horizontally scrolling bar.
+  useEffect(() => {
+    const nav = catNavRef.current;
+    const tab = catTabRefs.current[activeCat];
+    if (!nav || !tab) return;
+    const navRect = nav.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    const left = nav.scrollLeft + (tabRect.left - navRect.left) - nav.clientWidth / 2 + tabRect.width / 2;
+    nav.scrollTo({ left, behavior: "smooth" });
+  }, [activeCat]);
 
   const resetCheckoutAfterSuccess = (pedidoId: string) => {
     if (visitaOwnerId) registrarEtapaCardapio(visitaOwnerId, ETAPA_VISITA.pedido);
@@ -1429,6 +1565,9 @@ export default function CardapioPublico() {
   const horarioHoje = getTodaySchedule(cfg);
   const diaHojeNome = DIAS_SEMANA_LABEL[new Date().getDay()];
   const horarioHojeTexto = formatScheduleRange(horarioHoje, cfg);
+  const avisoFechado = horarioHoje?.ativo
+    ? `Estamos fechados agora. Horário de hoje (${diaHojeNome}): ${horarioHojeTexto}.`
+    : `Hoje (${diaHojeNome}) não abrimos. Volte outro dia para pedir.`;
   const taxaMin = bairros.length ? Math.min(...bairros.map((b) => Number(b.taxa))) : 0;
   const taxaEntregaBanner = cfg?.frete_gratis_ativo
     ? "Grátis"
@@ -1437,6 +1576,11 @@ export default function CardapioPublico() {
       : bairros.some((b) => b.frete_gratis_ativo)
         ? `A partir de ${brl(taxaMin)} · frete grátis em bairros selecionados`
         : `A partir de ${brl(taxaMin)}`;
+  const tempoEntregaBruto = (cfg.tempo_entrega_min || "40min - 1h20").trim();
+  // Owners often type only "10-15": add the unit so it does not read as a bare range.
+  const tempoEntregaTexto = /^\d+\s*(-|a|–)\s*\d+$/.test(tempoEntregaBruto) || /^\d+$/.test(tempoEntregaBruto)
+    ? `${tempoEntregaBruto} min`
+    : tempoEntregaBruto;
 
   return (
     <div className="min-h-screen pb-32 font-cardapio bg-[#f3f3f3] text-zinc-900" style={corStyle as React.CSSProperties}>
@@ -1519,21 +1663,18 @@ export default function CardapioPublico() {
 
                   <h1 className="text-[15px] sm:text-lg font-bold tracking-tight line-clamp-2">{cfg.nome_loja}</h1>
 
-                  <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-3 gap-1">
-                    <div className="rounded-md border bg-white p-1 text-[11px]">
-                      <p className="text-zinc-500">Entrega</p>
-                      <p className="font-bold">{cfg.tempo_entrega_min || "40min - 1h20"}</p>
-                    </div>
-                    <div className="rounded-md border bg-white p-1 text-[11px]">
-                      <p className="text-zinc-500">Horario</p>
-                      <p className="font-bold">{horarioHojeTexto}</p>
-                    </div>
-                    <div className="rounded-md border bg-white p-1 text-[11px]">
-                      <p className="text-zinc-500">Taxa de entrega</p>
-                      <p className="font-bold flex items-center gap-1">
-                        <Bike className="w-3 h-3" /> {taxaEntregaBanner}
-                      </p>
-                    </div>
+                  {/* One compact line instead of three stacked cards; today's hours are already in the badge above. */}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-zinc-600">
+                    <span className="inline-flex items-center gap-1">
+                      <Timer className="w-3.5 h-3.5" />
+                      <span className="font-semibold text-zinc-800">{tempoEntregaTexto}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 min-w-0">
+                      <Bike className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Entrega <span className="font-semibold text-zinc-800">{taxaEntregaBanner}</span>
+                      </span>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1619,7 +1760,7 @@ export default function CardapioPublico() {
             <h2 className="text-[16px] sm:text-[17px] font-semibold mb-2 text-center tracking-tight">{usandoDestaquesDoDono ? "⭐ Destaques" : "Mais Pedidos"}</h2>
             <div className="mx-auto w-full max-w-[700px] flex gap-3 overflow-x-auto no-scrollbar pb-1">
               {maisPedidos.map((p, i) => (
-                <article key={`top-${p.id}`} onClick={() => aberta && openAdd(p)} className="shrink-0 w-[132px] cursor-pointer">
+                <article key={`top-${p.id}`} onClick={() => openAdd(p)} className="shrink-0 w-[132px] cursor-pointer">
                   <div className="relative h-[76px] rounded-md overflow-hidden bg-zinc-200 shadow-sm">
                     {p.imagem_url ? (
                       <img src={p.imagem_url} alt={p.nome} className="w-full h-full object-cover" loading="lazy" />
@@ -1631,10 +1772,10 @@ export default function CardapioPublico() {
                   <div className="pt-1 px-0.5">
                     <h3 className="font-semibold text-[12px] leading-4 line-clamp-2 min-h-[24px] uppercase tracking-tight text-zinc-800">{p.nome}</h3>
                     {p.promocao && p.preco_promocional != null ? (
-                      <>
-                        <p className="text-[10px] text-zinc-500 mt-0.5">A partir de</p>
-                        <p className="text-[17px] font-semibold">{brl(precoEfetivo(p))}</p>
-                      </>
+                      <div className="mt-0.5 flex items-baseline gap-1.5">
+                        <span className="text-[11px] line-through text-zinc-400">{brl(Number(p.preco))}</span>
+                        <span className="text-[17px] font-semibold">{brl(precoEfetivo(p))}</span>
+                      </div>
                     ) : (
                       <p className="text-[17px] font-semibold mt-0.5">{brl(precoEfetivo(p))}</p>
                     )}
@@ -1658,55 +1799,59 @@ export default function CardapioPublico() {
 
       {cfg.fidelidade_ativa && (
         <div className="max-w-4xl mx-auto px-3 mt-3">
-          <div
-            className="relative overflow-hidden rounded-[30px] border px-4 py-4 text-white shadow-[0_20px_44px_-30px_rgba(5,46,22,0.85)] sm:px-5"
+          {/* A thin strip so the products start sooner; the full rules open in the rewards dialog. */}
+          <button
+            type="button"
+            onClick={openFidelidadeDialog}
+            className="relative w-full overflow-hidden rounded-2xl border px-3 py-2.5 text-left text-white shadow-sm"
             style={{
               borderColor: withAlpha(fidelidadeCor, 0.55),
               backgroundImage: `linear-gradient(120deg, ${withAlpha(fidelidadeCor, 0.96)}, ${withAlpha(fidelidadeCor, 0.78)})`,
             }}
           >
             <div className="pointer-events-none absolute inset-0 opacity-20 loyalty-shimmer" />
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-3">
-                <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white/20 text-white shadow-inner">
-                  <Trophy className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-white/80">Programa de fidelidade</p>
-                  <h2 className="text-lg font-bold tracking-tight text-white">{cfg.fidelidade_texto || "A cada 10 pedidos, ganhe uma recompensa!"}</h2>
-                  {fidelidadePedidoMinimo > 0 && (
-                    <p className="mt-1 text-xs text-white/90">Pedidos a partir de {brl(fidelidadePedidoMinimo)} contam na fidelidade.</p>
-                  )}
-                </div>
+            <div className="relative flex items-center gap-3">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/20">
+                <Trophy className="h-4 w-4" />
               </div>
-              <Button type="button" onClick={openFidelidadeDialog} className="bg-white hover:bg-white/90" style={{ color: withAlpha(fidelidadeCor, 0.95) }}>
-                Ver minhas recompensas
-              </Button>
+              <p className="min-w-0 flex-1 text-[13px] font-semibold leading-snug line-clamp-2">
+                {cfg.fidelidade_texto || "A cada 10 pedidos, ganhe uma recompensa!"}
+              </p>
+              <span
+                className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-white px-2.5 py-1 text-[12px] font-semibold"
+                style={{ color: withAlpha(fidelidadeCor, 0.95) }}
+              >
+                Ver
+                <ChevronRight className="h-3.5 w-3.5" />
+              </span>
             </div>
-          </div>
+          </button>
         </div>
       )}
 
       <nav
         className={cn(
-          "fixed top-0 left-0 right-0 z-40 border-y border-zinc-200 bg-[#f3f3f3]/95 backdrop-blur shadow-sm transition-all duration-300",
+          "fixed top-0 left-0 right-0 z-40 border-b border-zinc-200 bg-white shadow-sm transition-all duration-300",
           showStickyCats ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-2 pointer-events-none"
         )}
       >
-        <div className="max-w-4xl mx-auto px-3 overflow-x-auto no-scrollbar">
+        <div ref={catNavRef} className="max-w-4xl mx-auto px-3 overflow-x-auto no-scrollbar">
           <div className="flex items-center min-w-max">
             {categorias.map((c) => {
               const active = activeCat === c.id;
               return (
                   <button
                   key={c.id}
+                  ref={(el) => (catTabRefs.current[c.id] = el)}
                   onClick={() => scrollToCat(c.id)}
+                  aria-current={active ? "true" : undefined}
                   className={cn(
                     "px-3 py-2.5 text-[13px] sm:text-sm font-medium whitespace-nowrap border-b-2 transition-colors",
                     active
-                      ? "text-zinc-900 border-zinc-700"
+                      ? "text-zinc-900 font-semibold"
                       : "text-zinc-500 border-transparent hover:text-zinc-700"
                   )}
+                  style={active ? { borderColor: cfg.cor_primaria } : undefined}
                 >
                   {c.nome}
                 </button>
@@ -1730,7 +1875,7 @@ export default function CardapioPublico() {
             <h3 className="text-lg font-bold mb-3 flex items-center gap-1.5"><Flame className="w-4 h-4 text-orange-500" /> Promocoes</h3>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {promocoes.slice(0, 6).map((p) => (
-                <article key={`promo-${p.id}`} onClick={() => aberta && openAdd(p)} className="rounded-2xl border bg-white p-3 cursor-pointer hover:shadow-md transition">
+                <article key={`promo-${p.id}`} onClick={() => openAdd(p)} className="rounded-2xl border bg-white p-3 cursor-pointer hover:shadow-md transition">
                   <div className="flex gap-3">
                     <div className="w-16 h-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
                       {p.imagem_url ? (
@@ -1773,7 +1918,7 @@ export default function CardapioPublico() {
                     return (
                       <article
                         key={p.id}
-                        onClick={() => aberta && openAdd(p)}
+                        onClick={() => openAdd(p)}
                         className="px-3 sm:px-3.5 py-3 sm:py-3.5 cursor-pointer hover:bg-zinc-50/70"
                       >
                         <div className="grid grid-cols-[1fr_76px] sm:grid-cols-[1fr_88px] gap-2.5 sm:gap-3 items-start">
@@ -1785,7 +1930,6 @@ export default function CardapioPublico() {
                             <p className="text-[11px] sm:text-[12px] text-zinc-500 mt-1 line-clamp-2">{p.descricao || "Sem descricao"}</p>
                             <div className="mt-1 inline-flex rounded-full bg-zinc-200/80 text-zinc-600 px-2 py-0.5 text-[9px] font-medium">{p.serve_texto || "Serve 1 pessoa"}</div>
                             <div className="mt-2.5 flex items-end gap-1.5 text-zinc-600">
-                              <span className="text-[14px] leading-none">A partir de</span>
                               {isPromo && <span className="text-xs line-through text-zinc-400 mb-0.5">{brl(Number(p.preco))}</span>}
                               <span className="font-semibold text-[18px] leading-none text-zinc-700">{brl(precoEfetivo(p))}</span>
                             </div>
@@ -1832,6 +1976,7 @@ export default function CardapioPublico() {
         color={cfg.cor_primaria}
         fallbackAllGroups={isHamburger(adicionando)}
         stepped
+        fechadoMsg={aberta ? undefined : avisoFechado}
       />
 
       <Sheet open={checkoutOpen} onOpenChange={setCheckoutOpen}>

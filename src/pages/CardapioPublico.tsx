@@ -33,6 +33,7 @@ import {
   QrCode,
   Copy,
   Loader2,
+  ArrowLeft,
 } from "lucide-react";
 import {
   calcularTaxaEntrega,
@@ -1834,11 +1835,22 @@ export default function CardapioPublico() {
       />
 
       <Sheet open={checkoutOpen} onOpenChange={setCheckoutOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto p-0">
-          <SheetHeader>
-            <div className="px-5 pt-5 pb-3 border-b bg-white sticky top-0 z-10">
-              <SheetTitle className="text-2xl font-bold">Seu pedido</SheetTitle>
-              <p className="text-xs text-zinc-500 mt-1">{totalItens} item(ns) no carrinho</p>
+        {/* The default corner X sat under the sticky header; the header's back button replaces it. */}
+        <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto p-0 [&>button.absolute]:hidden">
+          <SheetHeader className="sticky top-0 z-10 space-y-0">
+            <div className="px-3 pt-4 pb-3 border-b bg-white flex items-center gap-2 text-left">
+              <button
+                type="button"
+                onClick={() => setCheckoutOpen(false)}
+                className="h-10 w-10 shrink-0 grid place-items-center rounded-full hover:bg-zinc-100"
+                aria-label="Voltar ao cardápio"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <SheetTitle className="text-2xl font-bold leading-tight">Seu pedido</SheetTitle>
+                <p className="text-xs text-zinc-500 mt-0.5">{totalItens} item(ns) no carrinho</p>
+              </div>
             </div>
           </SheetHeader>
 
@@ -1880,6 +1892,16 @@ export default function CardapioPublico() {
                 </div>
               </div>
             ))}
+
+            <button
+              type="button"
+              onClick={() => setCheckoutOpen(false)}
+              className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed py-3 text-sm font-semibold"
+              style={{ color: cfg.cor_primaria, borderColor: cfg.cor_primaria }}
+            >
+              <Plus className="w-4 h-4" />
+              Adicionar mais itens
+            </button>
           </div>
 
           <div className="px-5 space-y-3 mt-2">

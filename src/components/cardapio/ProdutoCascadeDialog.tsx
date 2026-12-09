@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { brl } from "@/lib/format";
 import { loadGruposProduto, type GrupoComAdicionais } from "@/lib/adicionais";
+import ImgOtimizada from "@/components/cardapio/ImgOtimizada";
 import type { Adicional, Produto } from "@/types/db";
 import type { CartItem } from "@/components/cardapio/cartTypes";
 
@@ -242,11 +243,11 @@ export default function ProdutoCascadeDialog({
   const renderQuantidade = () => (
     <div className="flex items-center gap-3 border rounded-lg p-3">
       <Label className="flex-1 font-semibold">Quantidade</Label>
-      <Button size="icon" variant="outline" onClick={() => setQtd((v) => Math.max(1, v - 1))}>
+      <Button size="icon" variant="outline" aria-label="Diminuir quantidade" onClick={() => setQtd((v) => Math.max(1, v - 1))}>
         <Minus className="w-4 h-4" />
       </Button>
-      <span className="text-2xl font-bold w-10 text-center">{qtd}</span>
-      <Button size="icon" variant="outline" onClick={() => setQtd((v) => v + 1)}>
+      <span className="text-2xl font-bold w-10 text-center" aria-live="polite">{qtd}</span>
+      <Button size="icon" variant="outline" aria-label="Aumentar quantidade" onClick={() => setQtd((v) => v + 1)}>
         <Plus className="w-4 h-4" />
       </Button>
     </div>
@@ -257,7 +258,7 @@ export default function ProdutoCascadeDialog({
       <div className="space-y-4">
         {produto.imagem_url && (
           <div className="mx-auto w-full max-w-[280px] aspect-square rounded-xl overflow-hidden border bg-muted">
-            <img src={produto.imagem_url} alt={produto.nome} className="w-full h-full object-cover" />
+            <ImgOtimizada src={produto.imagem_url} largura={280} loading="eager" alt={produto.nome} className="w-full h-full object-cover" />
           </div>
         )}
 
@@ -286,30 +287,41 @@ export default function ProdutoCascadeDialog({
           {grupo.adicionais.map((adicional) => {
             const selected = isSelecionado(grupo.id, adicional.id);
             const qtdAdicional = quantidadeSelecionada(grupo.id, adicional.id);
+            const precoTexto = Number(adicional.preco) > 0 ? `+ ${brl(Number(adicional.preco))}` : "Grátis";
+            // The card is a plain container: the name is the main button (its ::after covers the
+            // card so a tap anywhere still selects), and the -/+ stepper sits above it as siblings.
             return (
-              <button
-                type="button"
+              <div
                 key={adicional.id}
-                disabled={!adicional.disponivel}
-                onClick={() => handleOptionClick(grupo, adicional)}
                 className={cn(
-                  "text-left border rounded-xl p-3 transition",
+                  "relative text-left border rounded-xl p-3 transition",
+                  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
                   selected ? "border-primary ring-2 ring-primary/30" : "border-border",
-                  !adicional.disponivel && "opacity-50 cursor-not-allowed bg-muted"
+                  adicional.disponivel ? "cursor-pointer" : "opacity-50 cursor-not-allowed bg-muted"
                 )}
               >
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="font-semibold leading-tight">{adicional.nome}</div>
-                    <div className="text-sm text-muted-foreground mt-0.5">
-                      {Number(adicional.preco) > 0 ? `+ ${brl(Number(adicional.preco))}` : "Grátis"}
+                    <button
+                      type="button"
+                      disabled={!adicional.disponivel}
+                      onClick={() => handleOptionClick(grupo, adicional)}
+                      aria-pressed={selected}
+                      aria-label={`${adicional.nome}, ${precoTexto}${adicional.disponivel ? "" : ", indisponível"}`}
+                      className="block w-full text-left font-semibold leading-tight focus:outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] disabled:cursor-not-allowed"
+                    >
+                      {adicional.nome}
+                    </button>
+                    <div className="text-sm text-muted-foreground mt-0.5" aria-hidden="true">
+                      {precoTexto}
                     </div>
                   </div>
                   {adicional.imagem_url && (
                     <div className="h-14 w-14 shrink-0 rounded-md overflow-hidden border bg-muted">
-                      <img
+                      <ImgOtimizada
                         src={adicional.imagem_url}
-                        alt={adicional.nome}
+                        largura={56}
+                        alt=""
                         className="w-full h-full object-cover"
                         onError={(e) => ((e.currentTarget.parentElement as HTMLDivElement).style.display = "none")}
                       />
@@ -329,37 +341,35 @@ export default function ProdutoCascadeDialog({
                 </div>
 
                 {!single && (
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="relative z-10 mt-2 flex w-fit items-center gap-2">
                     <Button
                       type="button"
                       size="icon"
                       variant="outline"
                       className="h-7 w-7"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updateAdicionalQuantidade(grupo.id, adicional.id, -1, grupo.max_escolhas, adicional.disponivel);
-                      }}
+                      aria-label={`Remover um ${adicional.nome}`}
+                      onClick={() => updateAdicionalQuantidade(grupo.id, adicional.id, -1, grupo.max_escolhas, adicional.disponivel)}
                       disabled={!adicional.disponivel || qtdAdicional === 0}
                     >
                       <Minus className="h-3 w-3" />
                     </Button>
-                    <span className="w-6 text-center text-sm font-semibold">{qtdAdicional}</span>
+                    <span className="w-6 text-center text-sm font-semibold" aria-live="polite" aria-label={`${qtdAdicional} ${adicional.nome}`}>
+                      {qtdAdicional}
+                    </span>
                     <Button
                       type="button"
                       size="icon"
                       variant="outline"
                       className="h-7 w-7"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updateAdicionalQuantidade(grupo.id, adicional.id, 1, grupo.max_escolhas, adicional.disponivel);
-                      }}
+                      aria-label={`Adicionar mais um ${adicional.nome}`}
+                      onClick={() => updateAdicionalQuantidade(grupo.id, adicional.id, 1, grupo.max_escolhas, adicional.disponivel)}
                       disabled={!adicional.disponivel || grupoCheio(grupo.id, grupo.max_escolhas)}
                     >
                       <Plus className="h-3 w-3" />
                     </Button>
                   </div>
                 )}
-              </button>
+              </div>
             );
           })}
         </div>
@@ -417,7 +427,7 @@ export default function ProdutoCascadeDialog({
         <div className="flex items-center gap-3">
           {produto.imagem_url && (
             <div className="h-16 w-16 shrink-0 rounded-lg overflow-hidden border bg-muted">
-              <img src={produto.imagem_url} alt={produto.nome} className="w-full h-full object-cover" />
+              <ImgOtimizada src={produto.imagem_url} largura={64} loading="eager" alt={produto.nome} className="w-full h-full object-cover" />
             </div>
           )}
           <div className="min-w-0 flex-1">
@@ -446,6 +456,7 @@ export default function ProdutoCascadeDialog({
                   className="text-sm font-semibold text-primary shrink-0"
                   style={color ? { color } : undefined}
                   onClick={() => goTo(i + 1)}
+                  aria-label={`Alterar ${grupo.nome}`}
                 >
                   Alterar
                 </button>

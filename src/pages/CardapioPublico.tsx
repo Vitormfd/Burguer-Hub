@@ -19,11 +19,9 @@ import {
   Minus,
   Trash2,
   CheckCircle2,
-  Clock,
   Store,
   Bike,
   UtensilsCrossed,
-  Search,
   Flame,
   Target,
   CreditCard,
@@ -34,8 +32,6 @@ import {
   Copy,
   Loader2,
   ArrowLeft,
-  Timer,
-  ChevronRight,
   X,
 } from "lucide-react";
 import {
@@ -52,6 +48,21 @@ import { z } from "zod";
 import { cn } from "@/lib/utils";
 import type { BairroTaxa, CarrosselSlide, Categoria, Cliente, Configuracao, Cupom, HorarioFuncionamentoDia, Produto, Recompensa, TipoEntrega } from "@/types/db";
 import ProdutoCascadeDialog from "@/components/cardapio/ProdutoCascadeDialog";
+import ImgOtimizada from "@/components/cardapio/ImgOtimizada";
+import { CardDestaque, CardProduto, CardPromocao } from "@/components/cardapio/ProdutoCards";
+import { CarrosselBanners, FaixaFidelidade, InfoLoja, NavCategorias } from "@/components/cardapio/TopoCardapio";
+import {
+  DIAS_SEMANA_LABEL,
+  encodeKdsItemObservation,
+  normalizeBairroName,
+  normalizeHexColor,
+  readCartCache,
+  readCheckoutProfileCache,
+  semAcento,
+  withAlpha,
+  writeCartCache,
+  writeCheckoutProfileCache,
+} from "@/lib/cardapioPublico";
 import { cartTemPromocao, type CartItem } from "@/components/cardapio/cartTypes";
 import {
   calculateRewardBenefit,
@@ -115,124 +126,6 @@ const checkoutSchema = z.object({
   troco: z.string().optional(),
 });
 
-const DIAS_SEMANA_LABEL = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
-
-const normalizeHexColor = (value?: string | null) => {
-  if (!value) return "#16a34a";
-  const normalized = value.trim();
-  return /^#[0-9A-Fa-f]{6}$/.test(normalized) ? normalized : "#16a34a";
-};
-
-const hexToRgb = (hex: string) => {
-  const normalized = normalizeHexColor(hex).replace("#", "");
-  return {
-    r: parseInt(normalized.slice(0, 2), 16),
-    g: parseInt(normalized.slice(2, 4), 16),
-    b: parseInt(normalized.slice(4, 6), 16),
-  };
-};
-
-const withAlpha = (hex: string, alpha: number) => {
-  const rgb = hexToRgb(hex);
-  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
-};
-
-const encodeKdsItemObservation = (produtoNome: string, observacao?: string | null) => {
-  const safeName = produtoNome.replace(/\]/g, "").trim();
-  const safeObs = (observacao || "").trim();
-  const marker = `[item:${safeName}]`;
-  return safeObs ? `${marker} ${safeObs}` : marker;
-};
-
-const CHECKOUT_PROFILE_CACHE_KEY = "burgerhub:checkout-profile:v1";
-
-type CachedCheckoutProfile = {
-  nome?: string;
-  endereco?: string;
-  numero?: string;
-  complemento?: string;
-  bairroId?: string;
-  updatedAt: number;
-};
-
-const readCheckoutProfileCache = (): Record<string, CachedCheckoutProfile> => {
-  try {
-    const raw = localStorage.getItem(CHECKOUT_PROFILE_CACHE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
-    return parsed as Record<string, CachedCheckoutProfile>;
-  } catch {
-    return {};
-  }
-};
-
-const writeCheckoutProfileCache = (phone: string, data: Omit<CachedCheckoutProfile, "updatedAt">) => {
-  if (!phone) return;
-  const current = readCheckoutProfileCache();
-  current[phone] = { ...data, updatedAt: Date.now() };
-  try {
-    localStorage.setItem(CHECKOUT_PROFILE_CACHE_KEY, JSON.stringify(current));
-  } catch {
-    // Ignore storage limits/private mode
-  }
-};
-
-// Cart kept in the browser so a reload or a trip to WhatsApp does not empty it.
-// Only ids and choices are stored; prices are re-read from the current menu on restore.
-const CART_CACHE_PREFIX = "burgerhub:cart:v1:";
-const CART_CACHE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
-
-type CachedCartItem = {
-  produtoId: string;
-  quantidade: number;
-  observacao: string;
-  adicionais: CartItem["adicionais"];
-};
-
-const readCartCache = (storeKey: string): CachedCartItem[] => {
-  try {
-    const raw = localStorage.getItem(CART_CACHE_PREFIX + storeKey);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as { savedAt?: number; items?: CachedCartItem[] };
-    if (!parsed?.savedAt || Date.now() - parsed.savedAt > CART_CACHE_MAX_AGE_MS) return [];
-    return Array.isArray(parsed.items) ? parsed.items : [];
-  } catch {
-    return [];
-  }
-};
-
-const writeCartCache = (storeKey: string, cart: CartItem[]) => {
-  try {
-    if (cart.length === 0) {
-      localStorage.removeItem(CART_CACHE_PREFIX + storeKey);
-      return;
-    }
-    const items: CachedCartItem[] = cart.map((item) => ({
-      produtoId: item.produto.id,
-      quantidade: item.quantidade,
-      observacao: item.observacao,
-      adicionais: item.adicionais,
-    }));
-    localStorage.setItem(CART_CACHE_PREFIX + storeKey, JSON.stringify({ savedAt: Date.now(), items }));
-  } catch {
-    // Ignore storage limits/private mode
-  }
-};
-
-/** Lowercase without accents, so "agua" finds "Água". */
-const semAcento = (value: string) =>
-  value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
-
-const normalizeBairroName = (value?: string | null) =>
-  (value || "")
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
 
 export default function CardapioPublico() {
   const { referencia } = useParams<{ referencia?: string }>();
@@ -1646,183 +1539,45 @@ export default function CardapioPublico() {
       <header className="relative paper-bg">
         <div className="relative h-24 sm:h-30 md:h-36 overflow-hidden">
           {cfg.banner_url ? (
-            <img src={cfg.banner_url} alt="Banner" className="w-full h-full object-cover object-center" />
+            <ImgOtimizada src={cfg.banner_url} largura={640} loading="eager" alt="Banner" className="w-full h-full object-cover object-center" />
           ) : (
             <div className="w-full h-full" style={{ background: `linear-gradient(125deg, ${cfg.cor_primaria}, #00000066)` }} />
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/20 to-black/70" />
         </div>
 
-        <div className="max-w-4xl mx-auto px-3 pb-2 -mt-6 relative z-10">
-          <div className="rounded-lg bg-transparent overflow-hidden">
-            <div className="p-0 sm:p-0">
-              <div className="rounded-lg border border-zinc-200/80 bg-white/92 backdrop-blur px-2.5 py-2 sm:px-3 sm:py-2.5">
-              <div className="flex items-start gap-2 sm:gap-2.5">
-                <div className="shrink-0">
-                  {cfg.logo_url ? (
-                    <img src={cfg.logo_url} alt={cfg.nome_loja} className="w-12 h-12 sm:w-14 sm:h-14 rounded-md object-cover ring-2" style={{ borderColor: cfg.cor_primaria }} />
-                  ) : (
-                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-md grid place-items-center text-white" style={{ background: cfg.cor_primaria }}>
-                      <Store className="w-4 h-4" />
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                    <Badge className={cn("rounded-full px-2.5 text-[11px]", aberta ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700")}>
-                      {aberta ? "Aberto agora" : "Loja fechada"}
-                    </Badge>
-                    <Badge variant="secondary" className="rounded-full px-2.5 text-[11px] bg-zinc-100 text-zinc-700">
-                      <Clock className="w-3 h-3 mr-1" /> {diaHojeNome}: {horarioHojeTexto}
-                    </Badge>
-                  </div>
-
-                  <h1 className="text-[15px] sm:text-lg font-bold tracking-tight line-clamp-2">{cfg.nome_loja}</h1>
-
-                  {/* One compact line instead of three stacked cards; today's hours are already in the badge above. */}
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-zinc-600">
-                    <span className="inline-flex items-center gap-1">
-                      <Timer className="w-3.5 h-3.5" />
-                      <span className="font-semibold text-zinc-800">{tempoEntregaTexto}</span>
-                    </span>
-                    {taxaEntregaBanner && (
-                      <span className="inline-flex items-center gap-1 min-w-0">
-                        <Bike className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          Entrega <span className="font-semibold text-zinc-800">{taxaEntregaBanner}</span>
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* The list filters while typing; Enter (the keyboard's "Buscar") jumps down to the results. */}
-              <form
-                role="search"
-                className="relative mt-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  (document.activeElement as HTMLElement | null)?.blur();
-                  const alvo = produtosInicioRef.current;
-                  if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - 8, behavior: "smooth" });
-                }}
-              >
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-                <Input
-                  type="search"
-                  enterKeyHint="search"
-                  value={busca}
-                  onChange={(e) => setBusca(e.target.value)}
-                  placeholder="Buscar lanche, bebida..."
-                  aria-label="Buscar produtos"
-                  className="pl-8 pr-8 h-9 rounded-md border-zinc-300 text-sm [&::-webkit-search-cancel-button]:hidden"
-                />
-                {buscaAtiva && (
-                  <button
-                    type="button"
-                    onClick={() => setBusca("")}
-                    aria-label="Limpar busca"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-6 w-6 place-items-center rounded-full text-zinc-500 hover:bg-zinc-100"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </form>
-              </div>
-
-            </div>
-          </div>
-        </div>
+        <InfoLoja
+          nomeLoja={cfg.nome_loja}
+          logoUrl={cfg.logo_url}
+          cor={cfg.cor_primaria}
+          aberta={aberta}
+          diaHojeNome={diaHojeNome}
+          horarioHojeTexto={horarioHojeTexto}
+          tempoEntregaTexto={tempoEntregaTexto}
+          taxaEntregaBanner={taxaEntregaBanner}
+          busca={busca}
+          onBuscaChange={setBusca}
+          onBuscar={() => {
+            const alvo = produtosInicioRef.current;
+            if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - 8, behavior: "smooth" });
+          }}
+        />
 
         <div className="max-w-4xl mx-auto px-3 pb-2">
           <div className="rounded-lg p-0 bg-transparent border-0 shadow-none">
-            <div className="mx-auto w-full max-w-[620px]">
-              <div className="relative overflow-hidden rounded-[12px] bg-zinc-100" style={{ aspectRatio: "16 / 10.4" }}>
-                {bannerSlides.length > 0 ? (
-                  <>
-                    {bannerSlides.map((slide, idx) => {
-                      const clickable = slideIsClickable(slide);
-                      return (
-                        <button
-                          key={`${slide.url}-${idx}`}
-                          type="button"
-                          disabled={!clickable}
-                          aria-label={clickable ? `Adicionar promoção do banner ${idx + 1}` : `Banner ${idx + 1}`}
-                          onClick={() => handleBannerClick(slide)}
-                          className={cn(
-                            "absolute inset-0 block h-full w-full p-0 border-0 bg-transparent transition-opacity duration-500",
-                            idx === bannerIndex ? "opacity-100" : "opacity-0 pointer-events-none",
-                            clickable ? "cursor-pointer" : "cursor-default",
-                          )}
-                        >
-                          <img
-                            src={slide.url}
-                            alt={`Banner ${idx + 1}`}
-                            className="h-full w-full object-cover"
-                            loading={idx === 0 ? "eager" : "lazy"}
-                            draggable={false}
-                          />
-                        </button>
-                      );
-                    })}
-                  </>
-                ) : (
-                  <div
-                    className="absolute inset-0 grid place-items-center text-white text-center p-4"
-                    style={{ background: `linear-gradient(135deg, ${cfg.cor_primaria}, #111827)` }}
-                  >
-                    <div>
-                      <p className="text-sm uppercase tracking-[0.2em] opacity-80">Destaque da casa</p>
-                      <p className="text-2xl sm:text-4xl font-black">{cfg.nome_loja}</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {bannerSlides.length > 1 && (
-                <div className="mt-1.5 flex items-center justify-center gap-1">
-                  {bannerSlides.map((_, idx) => (
-                    <button
-                      key={`dot-${idx}`}
-                      type="button"
-                      aria-label={`Ir para banner ${idx + 1}`}
-                      onClick={() => setBannerIndex(idx)}
-                      className={cn(
-                        "h-1.5 rounded-full transition-all",
-                        idx === bannerIndex ? "w-4 bg-zinc-500" : "w-1.5 bg-zinc-300 hover:bg-zinc-400"
-                      )}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
+            <CarrosselBanners
+              slides={bannerSlides}
+              indice={bannerIndex}
+              onIndiceChange={setBannerIndex}
+              onSlideClick={handleBannerClick}
+              cor={cfg.cor_primaria}
+              nomeLoja={cfg.nome_loja}
+            />
 
             <h2 className="text-[16px] sm:text-[17px] font-semibold mb-2 text-center tracking-tight">{usandoDestaquesDoDono ? "⭐ Destaques" : "Mais Pedidos"}</h2>
             <div className="mx-auto w-full max-w-[700px] flex gap-3 overflow-x-auto no-scrollbar pb-1">
               {maisPedidos.map((p, i) => (
-                <article key={`top-${p.id}`} onClick={() => openAdd(p)} className="shrink-0 w-[132px] cursor-pointer">
-                  <div className="relative h-[76px] rounded-md overflow-hidden bg-zinc-200 shadow-sm">
-                    {p.imagem_url ? (
-                      <img src={p.imagem_url} alt={p.nome} className="w-full h-full object-cover" loading="lazy" />
-                    ) : (
-                      <div className="w-full h-full grid place-items-center"><UtensilsCrossed className="w-7 h-7 opacity-35" /></div>
-                    )}
-                    {i === 0 && !usandoDestaquesDoDono && <span className="absolute top-1.5 left-1.5 bg-amber-100 text-amber-700 text-[10px] font-semibold px-1.5 py-0.5 rounded-full">🔥 O favorito!</span>}
-                  </div>
-                  <div className="pt-1 px-0.5">
-                    <h3 className="font-semibold text-[12px] leading-4 line-clamp-2 min-h-[24px] uppercase tracking-tight text-zinc-800">{p.nome}</h3>
-                    {p.promocao && p.preco_promocional != null ? (
-                      <div className="mt-0.5 flex items-baseline gap-1.5">
-                        <span className="text-[11px] line-through text-zinc-400">{brl(Number(p.preco))}</span>
-                        <span className="text-[17px] font-semibold">{brl(precoEfetivo(p))}</span>
-                      </div>
-                    ) : (
-                      <p className="text-[17px] font-semibold mt-0.5">{brl(precoEfetivo(p))}</p>
-                    )}
-                  </div>
-                </article>
+                <CardDestaque key={`top-${p.id}`} produto={p} favorito={i === 0 && !usandoDestaquesDoDono} onOpen={openAdd} />
               ))}
             </div>
           </div>
@@ -1840,68 +1595,22 @@ export default function CardapioPublico() {
       )}
 
       {cfg.fidelidade_ativa && (
-        <div className="max-w-4xl mx-auto px-3 mt-3">
-          {/* A thin strip so the products start sooner; the full rules open in the rewards dialog. */}
-          <button
-            type="button"
-            onClick={openFidelidadeDialog}
-            className="relative w-full overflow-hidden rounded-2xl border px-3 py-2.5 text-left text-white shadow-sm"
-            style={{
-              borderColor: withAlpha(fidelidadeCor, 0.55),
-              backgroundImage: `linear-gradient(120deg, ${withAlpha(fidelidadeCor, 0.96)}, ${withAlpha(fidelidadeCor, 0.78)})`,
-            }}
-          >
-            <div className="pointer-events-none absolute inset-0 opacity-20 loyalty-shimmer" />
-            <div className="relative flex items-center gap-3">
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/20">
-                <Trophy className="h-4 w-4" />
-              </div>
-              <p className="min-w-0 flex-1 text-[13px] font-semibold leading-snug line-clamp-2">
-                {cfg.fidelidade_texto || "A cada 10 pedidos, ganhe uma recompensa!"}
-              </p>
-              <span
-                className="shrink-0 inline-flex items-center gap-0.5 rounded-full bg-white px-2.5 py-1 text-[12px] font-semibold"
-                style={{ color: withAlpha(fidelidadeCor, 0.95) }}
-              >
-                Ver
-                <ChevronRight className="h-3.5 w-3.5" />
-              </span>
-            </div>
-          </button>
-        </div>
+        <FaixaFidelidade
+          texto={cfg.fidelidade_texto || "A cada 10 pedidos, ganhe uma recompensa!"}
+          cor={fidelidadeCor}
+          onOpen={openFidelidadeDialog}
+        />
       )}
 
-      <nav
-        className={cn(
-          "fixed top-0 left-0 right-0 z-40 border-b border-zinc-200 bg-white shadow-sm transition-all duration-300",
-          showStickyCats ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-2 pointer-events-none"
-        )}
-      >
-        <div ref={catNavRef} className="max-w-4xl mx-auto px-3 overflow-x-auto no-scrollbar">
-          <div className="flex items-center min-w-max">
-            {categoriasVisiveis.map((c) => {
-              const active = activeCat === c.id;
-              return (
-                  <button
-                  key={c.id}
-                  ref={(el) => (catTabRefs.current[c.id] = el)}
-                  onClick={() => scrollToCat(c.id)}
-                  aria-current={active ? "true" : undefined}
-                  className={cn(
-                    "px-3 py-2.5 text-[13px] sm:text-sm font-medium whitespace-nowrap border-b-2 transition-colors",
-                    active
-                      ? "text-zinc-900 font-semibold"
-                      : "text-zinc-500 border-transparent hover:text-zinc-700"
-                  )}
-                  style={active ? { borderColor: cfg.cor_primaria } : undefined}
-                >
-                  {c.nome}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </nav>
+      <NavCategorias
+        categorias={categoriasVisiveis}
+        ativa={activeCat}
+        visivel={showStickyCats}
+        cor={cfg.cor_primaria}
+        onSelect={scrollToCat}
+        navRef={catNavRef}
+        tabRefs={catTabRefs}
+      />
 
       <main ref={produtosInicioRef} className="max-w-4xl mx-auto px-3 py-5 space-y-6">
 
@@ -1917,25 +1626,7 @@ export default function CardapioPublico() {
             <h3 className="text-lg font-bold mb-3 flex items-center gap-1.5"><Flame className="w-4 h-4 text-orange-500" /> Promoções</h3>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {promocoes.slice(0, 6).map((p) => (
-                <article key={`promo-${p.id}`} onClick={() => openAdd(p)} className="rounded-2xl border bg-white p-3 cursor-pointer hover:shadow-md transition">
-                  <div className="flex gap-3">
-                    <div className="w-16 h-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
-                      {p.imagem_url ? (
-                        <img src={p.imagem_url} alt={p.nome} className="w-full h-full object-cover" loading="lazy" />
-                      ) : (
-                        <div className="w-full h-full grid place-items-center"><UtensilsCrossed className="w-5 h-5 opacity-35" /></div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <h4 className="font-bold text-sm line-clamp-1">{p.nome}</h4>
-                      {p.descricao && <p className="text-xs text-zinc-500 line-clamp-2 mt-0.5">{p.descricao}</p>}
-                      <div className="flex items-end gap-2 mt-1">
-                        <span className="text-xs line-through text-zinc-400">{brl(Number(p.preco))}</span>
-                        <span className="font-semibold brand-text">{brl(precoEfetivo(p))}</span>
-                      </div>
-                    </div>
-                  </div>
-                </article>
+                <CardPromocao key={`promo-${p.id}`} produto={p} onOpen={openAdd} />
               ))}
             </div>
           </section>
@@ -1960,59 +1651,16 @@ export default function CardapioPublico() {
               </h3>
 
                 <div className="bg-[#f7f7f7]">
-                  {itens.map((p) => {
-                    const isPromo = p.promocao && p.preco_promocional != null;
-                    const isTop = topSellers.has(p.id);
-                    return (
-                      <article
-                        key={p.id}
-                        onClick={() => openAdd(p)}
-                        className="px-3 sm:px-3.5 py-3 sm:py-3.5 cursor-pointer hover:bg-zinc-50/70"
-                      >
-                        <div className="grid grid-cols-[1fr_76px] sm:grid-cols-[1fr_88px] gap-2.5 sm:gap-3 items-start">
-                          <div className="min-w-0">
-                            <div className="flex items-center flex-wrap gap-2">
-                              <h4 className="font-semibold text-[14px] sm:text-[15px] leading-tight line-clamp-1 uppercase text-zinc-700">{p.nome}</h4>
-                              {isTop && <Badge className="bg-amber-100 text-amber-700 rounded-full text-xs">Mais pedido</Badge>}
-                            </div>
-                            <p className="text-[11px] sm:text-[12px] text-zinc-500 mt-1 line-clamp-2">{p.descricao || "Sem descrição"}</p>
-                            {/* "Serve 1 pessoa" is the column default, so it says nothing; show only real portion info. */}
-                            {p.serve_texto?.trim() && semAcento(p.serve_texto.trim()) !== "serve 1 pessoa" && (
-                              <div className="mt-1 inline-flex rounded-full bg-zinc-200/80 text-zinc-600 px-2 py-0.5 text-[9px] font-medium">{p.serve_texto}</div>
-                            )}
-                            <div className="mt-2.5 flex items-end gap-1.5 text-zinc-600">
-                              {isPromo && <span className="text-xs line-through text-zinc-400 mb-0.5">{brl(Number(p.preco))}</span>}
-                              <span className="font-semibold text-[18px] leading-none text-zinc-700">{brl(precoEfetivo(p))}</span>
-                            </div>
-                          </div>
-
-                          <div className="relative justify-self-end mt-1">
-                            <div className="w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] rounded-lg overflow-hidden bg-zinc-100">
-                              {p.imagem_url ? (
-                                <img src={p.imagem_url} alt={p.nome} className="w-full h-full object-cover" loading="lazy" />
-                              ) : (
-                                <div className="w-full h-full grid place-items-center"><UtensilsCrossed className="w-7 h-7 opacity-35" /></div>
-                              )}
-                            </div>
-                            {aberta && (
-                              <button
-                                type="button"
-                                aria-label={`Adicionar ${p.nome}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openAdd(p);
-                                }}
-                                className="absolute -bottom-2 -right-2 grid h-8 w-8 place-items-center rounded-full text-white shadow-md ring-2 ring-white transition active:scale-95"
-                                style={{ background: cfg.cor_primaria }}
-                              >
-                                <Plus className="h-4 w-4" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
+                  {itens.map((p) => (
+                    <CardProduto
+                      key={p.id}
+                      produto={p}
+                      maisPedido={topSellers.has(p.id)}
+                      mostrarMais={aberta}
+                      cor={cfg.cor_primaria}
+                      onOpen={openAdd}
+                    />
+                  ))}
                 </div>
             </section>
           );
@@ -2070,7 +1718,7 @@ export default function CardapioPublico() {
               <div key={idx} className="flex gap-3 p-3 rounded-xl border bg-white shadow-sm">
                 <div className="w-14 h-14 rounded-lg bg-muted overflow-hidden shrink-0">
                   {i.produto.imagem_url ? (
-                    <img src={i.produto.imagem_url} alt="" className="w-full h-full object-cover" />
+                    <ImgOtimizada src={i.produto.imagem_url} largura={56} loading="eager" alt="" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full grid place-items-center"><UtensilsCrossed className="w-6 h-6 opacity-30" /></div>
                   )}

@@ -36,6 +36,7 @@ import {
   ArrowLeft,
   Timer,
   ChevronRight,
+  X,
 } from "lucide-react";
 import {
   calcularTaxaEntrega,
@@ -105,7 +106,7 @@ const checkoutSchema = z.object({
   telefone: z.string().trim().max(20).refine((value) => {
     const normalized = normalizePhone(value);
     return normalized.length === 0 || normalized.length >= 10;
-  }, "Telefone invalido"),
+  }, "Telefone inválido"),
   endereco: z.string().trim().max(200),
   numero: z.string().trim().max(20),
   complemento: z.string().trim().max(80).optional().or(z.literal("")),
@@ -114,7 +115,7 @@ const checkoutSchema = z.object({
   troco: z.string().optional(),
 });
 
-const DIAS_SEMANA_LABEL = ["Domingo", "Segunda", "Terca", "Quarta", "Quinta", "Sexta", "Sabado"];
+const DIAS_SEMANA_LABEL = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
 const normalizeHexColor = (value?: string | null) => {
   if (!value) return "#16a34a";
@@ -218,6 +219,13 @@ const writeCartCache = (storeKey: string, cart: CartItem[]) => {
     // Ignore storage limits/private mode
   }
 };
+
+/** Lowercase without accents, so "agua" finds "Água". */
+const semAcento = (value: string) =>
+  value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
 
 const normalizeBairroName = (value?: string | null) =>
   (value || "")
@@ -464,11 +472,18 @@ export default function CardapioPublico() {
     () => [...recompensas].sort((left, right) => left.ordem - right.ordem || left.pedidos_necessarios - right.pedidos_necessarios),
     [recompensas]
   );
+  const buscaAtiva = busca.trim() !== "";
   const produtosFiltrados = useMemo(() => {
-    const q = busca.trim().toLowerCase();
+    const q = semAcento(busca.trim());
     if (!q) return produtos;
-    return produtos.filter((p) => p.nome.toLowerCase().includes(q) || (p.descricao || "").toLowerCase().includes(q));
+    return produtos.filter((p) => semAcento(p.nome).includes(q) || semAcento(p.descricao || "").includes(q));
   }, [produtos, busca]);
+
+  // Only categories with something to show: no empty "Nenhum item" blocks, in the list or in the tab bar.
+  const categoriasVisiveis = useMemo(() => {
+    const comProduto = new Set(produtosFiltrados.map((p) => p.categoria_id));
+    return categorias.filter((c) => comProduto.has(c.id));
+  }, [categorias, produtosFiltrados]);
 
   // Produtos que o dono marcou como destaque no painel têm prioridade.
   // Sem nenhum marcado, a faixa mostra os mais vendidos (ou as promoções).
@@ -926,11 +941,11 @@ export default function CardapioPublico() {
     const ownerId = (cfg as Configuracao & { owner_id?: string | null } | null)?.owner_id ?? null;
 
     if (!ownerId) {
-      return toast.error("Nao foi possivel identificar a loja para consultar fidelidade");
+      return toast.error("Não foi possível identificar a loja para consultar fidelidade");
     }
 
     if (telefoneNormalizado.length < 10) {
-      return toast.error("Informe um telefone valido para consultar suas recompensas");
+      return toast.error("Informe um telefone válido para consultar suas recompensas");
     }
 
     setFidelidadeBusy(true);
@@ -965,7 +980,7 @@ export default function CardapioPublico() {
       return toast.success(`Ola, ${payload.cliente.nome}! Programa de fidelidade carregado.`);
     }
 
-    toast.message("Telefone ainda nao cadastrado", {
+    toast.message("Telefone ainda não cadastrado", {
       description: "Finalize o pedido para criar seu cadastro automaticamente.",
     });
   };
@@ -982,7 +997,7 @@ export default function CardapioPublico() {
 
     const titulo = fidelidadeCliente
       ? `Ola, ${fidelidadeCliente.nome}! Voce tem ${pedidosNoCiclo} pedido(s) no ciclo atual e ${recompensasDisponiveis.length} recompensa(s) disponivel(is).`
-      : "Informe seu telefone para ver quantos pedidos ja acumulou e quais recompensas estao liberadas.";
+      : "Informe seu telefone para ver quantos pedidos já acumulou e quais recompensas estão liberadas.";
 
     return (
       <section
@@ -1072,7 +1087,7 @@ export default function CardapioPublico() {
                 className="bg-white"
                 style={{ borderColor: withAlpha(fidelidadeCor, 0.45) }}
               />
-              <p className="text-xs text-zinc-500">Se este telefone ainda nao existir, o cadastro sera criado ao confirmar o pedido.</p>
+              <p className="text-xs text-zinc-500">Se este telefone ainda não existir, o cadastro será criado ao confirmar o pedido.</p>
             </div>
           )}
 
@@ -1124,7 +1139,7 @@ export default function CardapioPublico() {
                           </span>
                           <div>
                             <div className="font-semibold text-zinc-900">{reward.nome}</div>
-                            <div className="text-xs text-zinc-500">{reward.descricao || "Beneficio disponivel no seu proximo pedido"}</div>
+                            <div className="text-xs text-zinc-500">{reward.descricao || "Benefício disponível no seu próximo pedido"}</div>
                           </div>
                         </div>
                       </div>
@@ -1132,7 +1147,7 @@ export default function CardapioPublico() {
                         className={cn(disponivel ? "bg-zinc-100" : "bg-zinc-100 text-zinc-700") }
                         style={disponivel ? { background: withAlpha(fidelidadeCor, 0.15), color: withAlpha(fidelidadeCor, 0.95) } : undefined}
                       >
-                        {disponivel ? "Disponivel ✅" : `${progresso.atual} de ${reward.pedidos_necessarios}`}
+                        {disponivel ? "Disponível ✅" : `${progresso.atual} de ${reward.pedidos_necessarios}`}
                       </Badge>
                     </div>
 
@@ -1213,13 +1228,13 @@ export default function CardapioPublico() {
       if (target) setShowStickyCats(window.scrollY >= target.offsetTop - 120);
 
       // Scroll spy: the active tab is the last section whose top has passed under the sticky bar.
-      if (categorias.length === 0) return;
+      if (categoriasVisiveis.length === 0) return;
       const noFim = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-      let atual = categorias[0].id;
+      let atual = categoriasVisiveis[0].id;
       if (noFim) {
-        atual = categorias[categorias.length - 1].id;
+        atual = categoriasVisiveis[categoriasVisiveis.length - 1].id;
       } else {
-        for (const c of categorias) {
+        for (const c of categoriasVisiveis) {
           const el = sectionRefs.current[c.id];
           if (el && el.getBoundingClientRect().top <= 140) atual = c.id;
         }
@@ -1236,7 +1251,7 @@ export default function CardapioPublico() {
       window.removeEventListener("scroll", onScroll);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [categorias]);
+  }, [categoriasVisiveis]);
 
   // Keep the active tab visible in the horizontally scrolling bar.
   useEffect(() => {
@@ -1342,11 +1357,11 @@ export default function CardapioPublico() {
     }
 
     if (!nome.trim()) return toast.error("Informe seu nome");
-    if (normalizePhone(tel).length < 10) return toast.error("Informe um telefone valido");
+    if (normalizePhone(tel).length < 10) return toast.error("Informe um telefone válido");
 
     if (tipoEntrega === "delivery") {
-      if (!endereco.trim() || endereco.trim().length < 3) return toast.error("Informe o endereco");
-      if (!numero.trim()) return toast.error("Numero");
+      if (!endereco.trim() || endereco.trim().length < 3) return toast.error("Informe o endereço");
+      if (!numero.trim()) return toast.error("Informe o número");
       if (!bairroId) return toast.error("Selecione o bairro");
     }
 
@@ -1385,7 +1400,7 @@ export default function CardapioPublico() {
     const ownerId = (cfg as Configuracao & { owner_id?: string | null }).owner_id;
 
     if (!ownerId) {
-      return toast.error("Erro ao identificar a loja. Recarregue a pagina e tente novamente.");
+      return toast.error("Erro ao identificar a loja. Recarregue a página e tente novamente.");
     }
 
     const itensPayload = cart.map((item) => ({
@@ -1444,7 +1459,7 @@ export default function CardapioPublico() {
       p_tipo_entrega: tipoEntrega,
       p_cliente_nome: nome.trim(),
       p_cliente_telefone: tel.trim(),
-      p_endereco: tipoEntrega === "delivery" ? endereco : "Retirada no balcao",
+      p_endereco: tipoEntrega === "delivery" ? endereco : "Retirada no balcão",
       p_numero: tipoEntrega === "delivery" ? numero : null,
       p_complemento: tipoEntrega === "delivery" ? (complemento || null) : null,
       p_bairro: tipoEntrega === "delivery" ? (bairro?.nome || null) : null,
@@ -1573,6 +1588,8 @@ export default function CardapioPublico() {
     ? "Grátis"
     : cfg?.frete_gratis_minimo && Number(cfg.frete_gratis_minimo) > 0
       ? `Grátis acima de ${brl(Number(cfg.frete_gratis_minimo))}`
+      : bairros.length === 0
+        ? null // neighborhoods still loading (or none set up): no "R$ 0,00" flash
       : bairros.some((b) => b.frete_gratis_ativo)
         ? `A partir de ${brl(taxaMin)} · frete grátis em bairros selecionados`
         : `A partir de ${brl(taxaMin)}`;
@@ -1669,25 +1686,50 @@ export default function CardapioPublico() {
                       <Timer className="w-3.5 h-3.5" />
                       <span className="font-semibold text-zinc-800">{tempoEntregaTexto}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1 min-w-0">
-                      <Bike className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        Entrega <span className="font-semibold text-zinc-800">{taxaEntregaBanner}</span>
+                    {taxaEntregaBanner && (
+                      <span className="inline-flex items-center gap-1 min-w-0">
+                        <Bike className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Entrega <span className="font-semibold text-zinc-800">{taxaEntregaBanner}</span>
+                        </span>
                       </span>
-                    </span>
+                    )}
                   </div>
                 </div>
               </div>
 
-              <div className="mt-1.5 grid sm:grid-cols-[1fr_auto] gap-1">
-                <div className="relative">
-                  <Search className="w-3 h-3 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-                  <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar na loja" className="pl-7 h-7.5 rounded-md border-zinc-300 text-xs" />
-                </div>
-                <Button type="button" onClick={() => categorias[0] && scrollToCat(categorias[0].id)} className="h-7.5 rounded-md text-white font-medium text-xs px-2.5">
-                  Buscar produtos
-                </Button>
-              </div>
+              {/* The list filters while typing; Enter (the keyboard's "Buscar") jumps down to the results. */}
+              <form
+                role="search"
+                className="relative mt-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  (document.activeElement as HTMLElement | null)?.blur();
+                  const alvo = produtosInicioRef.current;
+                  if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - 8, behavior: "smooth" });
+                }}
+              >
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                <Input
+                  type="search"
+                  enterKeyHint="search"
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                  placeholder="Buscar lanche, bebida..."
+                  aria-label="Buscar produtos"
+                  className="pl-8 pr-8 h-9 rounded-md border-zinc-300 text-sm [&::-webkit-search-cancel-button]:hidden"
+                />
+                {buscaAtiva && (
+                  <button
+                    type="button"
+                    onClick={() => setBusca("")}
+                    aria-label="Limpar busca"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 grid h-6 w-6 place-items-center rounded-full text-zinc-500 hover:bg-zinc-100"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </form>
               </div>
 
             </div>
@@ -1792,7 +1834,7 @@ export default function CardapioPublico() {
           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-red-700">
             {horarioHoje?.ativo
               ? `Estamos fechados no momento. Hoje (${diaHojeNome}) abrimos em ${horarioHojeTexto}.`
-              : `Hoje (${diaHojeNome}) nao abrimos.`}
+              : `Hoje (${diaHojeNome}) não abrimos.`}
           </div>
         </div>
       )}
@@ -1837,7 +1879,7 @@ export default function CardapioPublico() {
       >
         <div ref={catNavRef} className="max-w-4xl mx-auto px-3 overflow-x-auto no-scrollbar">
           <div className="flex items-center min-w-max">
-            {categorias.map((c) => {
+            {categoriasVisiveis.map((c) => {
               const active = activeCat === c.id;
               return (
                   <button
@@ -1864,7 +1906,7 @@ export default function CardapioPublico() {
       <main ref={produtosInicioRef} className="max-w-4xl mx-auto px-3 py-5 space-y-6">
 
         <div className="flex items-center justify-between">
-          <h2 className="text-lg sm:text-xl font-semibold">Cardapio</h2>
+          <h2 className="text-lg sm:text-xl font-semibold">Cardápio</h2>
           <div className="text-xs sm:text-sm text-zinc-600 flex items-center gap-1">
             <Target className="w-4 h-4" /> {produtosFiltrados.length} produtos
           </div>
@@ -1872,7 +1914,7 @@ export default function CardapioPublico() {
 
         {promocoes.length > 0 && busca.trim() === "" && (
           <section>
-            <h3 className="text-lg font-bold mb-3 flex items-center gap-1.5"><Flame className="w-4 h-4 text-orange-500" /> Promocoes</h3>
+            <h3 className="text-lg font-bold mb-3 flex items-center gap-1.5"><Flame className="w-4 h-4 text-orange-500" /> Promoções</h3>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {promocoes.slice(0, 6).map((p) => (
                 <article key={`promo-${p.id}`} onClick={() => openAdd(p)} className="rounded-2xl border bg-white p-3 cursor-pointer hover:shadow-md transition">
@@ -1899,7 +1941,16 @@ export default function CardapioPublico() {
           </section>
         )}
 
-        {categorias.map((c) => {
+        {buscaAtiva && categoriasVisiveis.length === 0 && (
+          <div className="rounded-xl bg-white p-5 text-center text-sm text-zinc-500">
+            <p>Nenhum produto encontrado para "{busca.trim()}".</p>
+            <button type="button" onClick={() => setBusca("")} className="mt-2 font-semibold brand-text">
+              Limpar busca
+            </button>
+          </div>
+        )}
+
+        {categoriasVisiveis.map((c) => {
           const itens = produtosFiltrados.filter((p) => p.categoria_id === c.id);
           return (
             <section key={c.id} ref={(el) => (sectionRefs.current[c.id] = el)} className="scroll-mt-24">
@@ -1908,9 +1959,6 @@ export default function CardapioPublico() {
                 {c.nome}
               </h3>
 
-              {itens.length === 0 ? (
-                <div className="rounded-xl bg-white p-4 text-sm text-zinc-500">Nenhum item encontrado nesta categoria.</div>
-              ) : (
                 <div className="bg-[#f7f7f7]">
                   {itens.map((p) => {
                     const isPromo = p.promocao && p.preco_promocional != null;
@@ -1927,19 +1975,38 @@ export default function CardapioPublico() {
                               <h4 className="font-semibold text-[14px] sm:text-[15px] leading-tight line-clamp-1 uppercase text-zinc-700">{p.nome}</h4>
                               {isTop && <Badge className="bg-amber-100 text-amber-700 rounded-full text-xs">Mais pedido</Badge>}
                             </div>
-                            <p className="text-[11px] sm:text-[12px] text-zinc-500 mt-1 line-clamp-2">{p.descricao || "Sem descricao"}</p>
-                            <div className="mt-1 inline-flex rounded-full bg-zinc-200/80 text-zinc-600 px-2 py-0.5 text-[9px] font-medium">{p.serve_texto || "Serve 1 pessoa"}</div>
+                            <p className="text-[11px] sm:text-[12px] text-zinc-500 mt-1 line-clamp-2">{p.descricao || "Sem descrição"}</p>
+                            {/* "Serve 1 pessoa" is the column default, so it says nothing; show only real portion info. */}
+                            {p.serve_texto?.trim() && semAcento(p.serve_texto.trim()) !== "serve 1 pessoa" && (
+                              <div className="mt-1 inline-flex rounded-full bg-zinc-200/80 text-zinc-600 px-2 py-0.5 text-[9px] font-medium">{p.serve_texto}</div>
+                            )}
                             <div className="mt-2.5 flex items-end gap-1.5 text-zinc-600">
                               {isPromo && <span className="text-xs line-through text-zinc-400 mb-0.5">{brl(Number(p.preco))}</span>}
                               <span className="font-semibold text-[18px] leading-none text-zinc-700">{brl(precoEfetivo(p))}</span>
                             </div>
                           </div>
 
-                          <div className="w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] rounded-lg overflow-hidden bg-zinc-100 justify-self-end mt-1">
-                            {p.imagem_url ? (
-                              <img src={p.imagem_url} alt={p.nome} className="w-full h-full object-cover" loading="lazy" />
-                            ) : (
-                              <div className="w-full h-full grid place-items-center"><UtensilsCrossed className="w-7 h-7 opacity-35" /></div>
+                          <div className="relative justify-self-end mt-1">
+                            <div className="w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] rounded-lg overflow-hidden bg-zinc-100">
+                              {p.imagem_url ? (
+                                <img src={p.imagem_url} alt={p.nome} className="w-full h-full object-cover" loading="lazy" />
+                              ) : (
+                                <div className="w-full h-full grid place-items-center"><UtensilsCrossed className="w-7 h-7 opacity-35" /></div>
+                              )}
+                            </div>
+                            {aberta && (
+                              <button
+                                type="button"
+                                aria-label={`Adicionar ${p.nome}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openAdd(p);
+                                }}
+                                className="absolute -bottom-2 -right-2 grid h-8 w-8 place-items-center rounded-full text-white shadow-md ring-2 ring-white transition active:scale-95"
+                                style={{ background: cfg.cor_primaria }}
+                              >
+                                <Plus className="h-4 w-4" />
+                              </button>
                             )}
                           </div>
                         </div>
@@ -1947,7 +2014,6 @@ export default function CardapioPublico() {
                     );
                   })}
                 </div>
-              )}
             </section>
           );
         })}
@@ -2052,7 +2118,7 @@ export default function CardapioPublico() {
           <div className="px-5 space-y-3 mt-2">
             {renderFidelidadeBox(true)}
 
-            <h3 className="text-lg font-bold mt-6">Como voce quer receber?</h3>
+            <h3 className="text-lg font-bold mt-6">Como você quer receber?</h3>
             <div className={cn("grid gap-2", retiradaAtiva ? "grid-cols-2" : "grid-cols-1")}>
               <button
                 type="button"
@@ -2067,7 +2133,7 @@ export default function CardapioPublico() {
                 <div className="flex items-center gap-2 text-base font-semibold">
                   <Bike className="h-5 w-5" /> Delivery
                 </div>
-                <p className="mt-1 text-xs text-zinc-600">Receba no endereco informado</p>
+                <p className="mt-1 text-xs text-zinc-600">Receba no endereço informado</p>
               </button>
 
               {retiradaAtiva && (
@@ -2082,7 +2148,7 @@ export default function CardapioPublico() {
                   )}
                 >
                   <div className="flex items-center gap-2 text-base font-semibold">
-                    <Store className="h-5 w-5" /> Retirada no balcao
+                    <Store className="h-5 w-5" /> Retirada no balcão
                   </div>
                   {cfg?.endereco_estabelecimento ? (
                     <p className="mt-1 text-xs text-zinc-600">{cfg.endereco_estabelecimento}</p>
@@ -2099,9 +2165,9 @@ export default function CardapioPublico() {
 
             {tipoEntrega === "delivery" ? (
               <>
-                <div className="space-y-2"><Label>Endereco *</Label><Input value={endereco} onChange={(e) => setEndereco(e.target.value)} maxLength={200} placeholder="Rua / Avenida" /></div>
+                <div className="space-y-2"><Label>Endereço *</Label><Input value={endereco} onChange={(e) => setEndereco(e.target.value)} maxLength={200} placeholder="Rua / Avenida" /></div>
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-2"><Label>Numero *</Label><Input value={numero} onChange={(e) => setNumero(e.target.value)} maxLength={20} /></div>
+                  <div className="space-y-2"><Label>Número *</Label><Input value={numero} onChange={(e) => setNumero(e.target.value)} maxLength={20} /></div>
                   <div className="space-y-2"><Label>Complemento</Label><Input value={complemento} onChange={(e) => setComplemento(e.target.value)} maxLength={80} /></div>
                 </div>
                 <div className="space-y-2">
@@ -2157,7 +2223,7 @@ export default function CardapioPublico() {
             <div className="text-xs md:text-sm space-y-0.5 md:space-y-1">
               <div className="flex justify-between"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
               {rewardBenefit.itemGratis && (
-                <div className="flex justify-between" style={{ color: withAlpha(fidelidadeCor, 0.95) }}><span>Item gratis</span><span>{rewardBenefit.itemGratis.nome}</span></div>
+                <div className="flex justify-between" style={{ color: withAlpha(fidelidadeCor, 0.95) }}><span>Item grátis</span><span>{rewardBenefit.itemGratis.nome}</span></div>
               )}
               {rewardBenefit.desconto > 0 && (
                 <div className="flex justify-between" style={{ color: withAlpha(fidelidadeCor, 0.95) }}><span>Desconto fidelidade</span><span>-{brl(rewardBenefit.desconto)}</span></div>
@@ -2435,7 +2501,7 @@ export default function CardapioPublico() {
             ) : (
               <p className="text-muted-foreground">Em breve entraremos em contato.</p>
             )}
-            <div className="text-xs text-muted-foreground">Numero do pedido</div>
+            <div className="text-xs text-muted-foreground">Número do pedido</div>
             <div className="text-2xl font-bold tracking-wider">#{sucessoNumero}</div>
             {sucessoPedidoId && (
               <Button asChild className="w-full text-white" style={{ background: cfg.cor_primaria }}>

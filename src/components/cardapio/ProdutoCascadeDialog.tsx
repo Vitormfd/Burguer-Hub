@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronLeft, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { brl } from "@/lib/format";
 import { loadGruposProduto, type GrupoComAdicionais } from "@/lib/adicionais";
-import type { Produto } from "@/types/db";
+import type { Adicional, Produto } from "@/types/db";
 import type { CartItem } from "@/components/cardapio/cartTypes";
 
 interface Props {
@@ -18,24 +18,35 @@ interface Props {
   priceResolver?: (produto: Produto) => number;
   color?: string;
   fallbackAllGroups?: boolean;
+  /** Show one screen per linked group (public menu) instead of one long list (staff). */
+  stepped?: boolean;
 }
 
 type Selections = Record<string, Record<string, number>>;
 
 export default function ProdutoCascadeDialog({
   open,
-  produto,
+  produto: produtoProp,
   onClose,
   onConfirm,
   priceResolver,
   color,
   fallbackAllGroups,
+  stepped,
 }: Props) {
+  // Keep showing the last product while the close animation runs (the parent clears it at once).
+  const ultimoProduto = useRef(produtoProp);
+  if (produtoProp) ultimoProduto.current = produtoProp;
+  const produto = produtoProp ?? ultimoProduto.current;
+
   const [loading, setLoading] = useState(false);
   const [qtd, setQtd] = useState(1);
   const [obs, setObs] = useState("");
   const [grupos, setGrupos] = useState<GrupoComAdicionais[]>([]);
   const [selecionados, setSelecionados] = useState<Selections>({});
+  const [step, setStep] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const advanceTimer = useRef<number>();
 
   const precoBase = useMemo(() => {
     if (!produto) return 0;
@@ -49,12 +60,19 @@ export default function ProdutoCascadeDialog({
     setObs("");
     setSelecionados({});
     setGrupos([]);
+    setStep(0);
 
     setLoading(true);
     loadGruposProduto(produto.id, { fallbackAllAvailable: fallbackAllGroups })
       .then((data) => setGrupos(data.filter((g) => g.disponivel)))
       .finally(() => setLoading(false));
   }, [open, produto, fallbackAllGroups]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [step]);
+
+  useEffect(() => () => window.clearTimeout(advanceTimer.current), []);
 
   const adicionaisSelecionados = useMemo(() => {
     const list: CartItem["adicionais"] = [];
@@ -90,27 +108,23 @@ export default function ProdutoCascadeDialog({
 
   const regraGrupo = (grupo: GrupoComAdicionais) => {
     if (grupo.obrigatorio) {
-      if (grupo.max_escolhas > 1) return `Obrigatorio, escolha de ${grupo.min_escolhas} a ${grupo.max_escolhas} opcoes`;
-      return `Obrigatorio, escolha ${grupo.min_escolhas || 1}`;
+      if (grupo.max_escolhas > 1) return `Obrigatório, escolha de ${grupo.min_escolhas} a ${grupo.max_escolhas} opções`;
+      return `Obrigatório, escolha ${grupo.min_escolhas || 1}`;
     }
-    if (grupo.max_escolhas > 1) return `Opcional, ate ${grupo.max_escolhas} opcoes`;
-    return "Opcional, ate 1 opcao";
+    if (grupo.max_escolhas > 1) return `Opcional, até ${grupo.max_escolhas} opções`;
+    return "Opcional, até 1 opção";
   };
-
-  const gruposObrigatoriosPendentes = useMemo(
-    () =>
-      grupos.filter((grupo) => {
-        if (!grupo.obrigatorio) return false;
-        const totalGrupo = Object.values(selecionados[grupo.id] || {}).reduce((sum, qty) => sum + qty, 0);
-        return totalGrupo < Math.max(1, grupo.min_escolhas);
-      }),
-    [grupos, selecionados]
-  );
-
-  const canConfirm = gruposObrigatoriosPendentes.length === 0;
 
   const quantidadeGrupo = (grupoId: string) =>
     Object.values(selecionados[grupoId] || {}).reduce((sum, qty) => sum + qty, 0);
+
+  const minimoGrupo = (grupo: GrupoComAdicionais) => Math.max(1, grupo.min_escolhas);
+
+  const grupoPendente = (grupo: GrupoComAdicionais) =>
+    grupo.obrigatorio && quantidadeGrupo(grupo.id) < minimoGrupo(grupo);
+
+  const gruposObrigatoriosPendentes = grupos.filter(grupoPendente);
+  const canConfirm = gruposObrigatoriosPendentes.length === 0;
 
   const updateAdicionalQuantidade = (
     grupoId: string,
@@ -155,6 +169,11 @@ export default function ProdutoCascadeDialog({
       });
       return;
     }
+    // Single-choice group: picking another option replaces the previous one.
+    if (max === 1) {
+      setSelecionados((prev) => ({ ...prev, [grupoId]: { [adicionalId]: 1 } }));
+      return;
+    }
     updateAdicionalQuantidade(grupoId, adicionalId, 1, max, disponivel);
   };
 
@@ -165,6 +184,32 @@ export default function ProdutoCascadeDialog({
 
   const quantidadeSelecionada = (grupoId: string, adicionalId: string) =>
     (selecionados[grupoId] || {})[adicionalId] || 0;
+
+  // ---- Steps: 0 = product, 1..n = one per group, n + 1 = summary ----
+  const useSteps = !!stepped && grupos.length > 0;
+  const lastStep = grupos.length + 1;
+  const totalSteps = grupos.length + 2;
+  const grupoAtual = useSteps && step >= 1 && step <= grupos.length ? grupos[step - 1] : null;
+
+  const goTo = (next: number) => {
+    window.clearTimeout(advanceTimer.current);
+    setStep(Math.max(0, Math.min(lastStep, next)));
+  };
+
+  const handleOptionClick = (grupo: GrupoComAdicionais, adicional: Adicional) => {
+    const wasSelected = isSelecionado(grupo.id, adicional.id);
+    toggleAdicional(grupo.id, adicional.id, grupo.max_escolhas, adicional.disponivel);
+
+    // One-choice step: picking an option moves on by itself.
+    if (useSteps && grupo.max_escolhas === 1 && !wasSelected && adicional.disponivel) {
+      window.clearTimeout(advanceTimer.current);
+      const from = step;
+      advanceTimer.current = window.setTimeout(
+        () => setStep((s) => (s === from ? Math.min(lastStep, s + 1) : s)),
+        350
+      );
+    }
+  };
 
   const handleConfirm = () => {
     if (!produto || !canConfirm) return;
@@ -183,176 +228,365 @@ export default function ProdutoCascadeDialog({
     onClose();
   };
 
+  const primaryStyle = color ? { backgroundColor: color } : undefined;
+
+  // ---- Pieces ----
+  const renderQuantidade = () => (
+    <div className="flex items-center gap-3 border rounded-lg p-3">
+      <Label className="flex-1 font-semibold">Quantidade</Label>
+      <Button size="icon" variant="outline" onClick={() => setQtd((v) => Math.max(1, v - 1))}>
+        <Minus className="w-4 h-4" />
+      </Button>
+      <span className="text-2xl font-bold w-10 text-center">{qtd}</span>
+      <Button size="icon" variant="outline" onClick={() => setQtd((v) => v + 1)}>
+        <Plus className="w-4 h-4" />
+      </Button>
+    </div>
+  );
+
+  const renderProduto = () =>
+    produto && (
+      <div className="space-y-4">
+        {produto.imagem_url && (
+          <div className="mx-auto w-full max-w-[280px] aspect-square rounded-xl overflow-hidden border bg-muted">
+            <img src={produto.imagem_url} alt={produto.nome} className="w-full h-full object-cover" />
+          </div>
+        )}
+
+        <DialogHeader>
+          <DialogTitle className="text-2xl">{produto.nome}</DialogTitle>
+        </DialogHeader>
+
+        {produto.descricao && <p className="text-sm text-muted-foreground">{produto.descricao}</p>}
+
+        <div className="text-xl font-bold text-primary">{brl(precoBase)}</div>
+
+        {renderQuantidade()}
+      </div>
+    );
+
+  const renderGrupo = (grupo: GrupoComAdicionais, big = false) => {
+    const single = grupo.max_escolhas === 1;
+    return (
+      <div key={grupo.id} className="space-y-4">
+        <div>
+          <h3 className={cn("font-bold", big ? "text-2xl" : "text-xl")}>{grupo.nome}</h3>
+          <p className="text-sm text-muted-foreground">{regraGrupo(grupo)}</p>
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-3">
+          {grupo.adicionais.map((adicional) => {
+            const selected = isSelecionado(grupo.id, adicional.id);
+            const qtdAdicional = quantidadeSelecionada(grupo.id, adicional.id);
+            return (
+              <button
+                type="button"
+                key={adicional.id}
+                disabled={!adicional.disponivel}
+                onClick={() => handleOptionClick(grupo, adicional)}
+                className={cn(
+                  "text-left border rounded-xl p-3 transition",
+                  selected ? "border-primary ring-2 ring-primary/30" : "border-border",
+                  !adicional.disponivel && "opacity-50 cursor-not-allowed bg-muted"
+                )}
+              >
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold leading-tight">{adicional.nome}</div>
+                    <div className="text-sm text-muted-foreground mt-0.5">
+                      {Number(adicional.preco) > 0 ? `+ ${brl(Number(adicional.preco))}` : "Grátis"}
+                    </div>
+                  </div>
+                  {adicional.imagem_url && (
+                    <div className="h-14 w-14 shrink-0 rounded-md overflow-hidden border bg-muted">
+                      <img
+                        src={adicional.imagem_url}
+                        alt={adicional.nome}
+                        className="w-full h-full object-cover"
+                        onError={(e) => ((e.currentTarget.parentElement as HTMLDivElement).style.display = "none")}
+                      />
+                    </div>
+                  )}
+                  {single && (
+                    <span
+                      className={cn(
+                        "mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 flex items-center justify-center",
+                        selected ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40"
+                      )}
+                      aria-hidden
+                    >
+                      {selected && <Check className="h-3 w-3" />}
+                    </span>
+                  )}
+                </div>
+
+                {!single && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="h-7 w-7"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateAdicionalQuantidade(grupo.id, adicional.id, -1, grupo.max_escolhas, adicional.disponivel);
+                      }}
+                      disabled={!adicional.disponivel || qtdAdicional === 0}
+                    >
+                      <Minus className="h-3 w-3" />
+                    </Button>
+                    <span className="w-6 text-center text-sm font-semibold">{qtdAdicional}</span>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="h-7 w-7"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateAdicionalQuantidade(grupo.id, adicional.id, 1, grupo.max_escolhas, adicional.disponivel);
+                      }}
+                      disabled={!adicional.disponivel || grupoCheio(grupo.id, grupo.max_escolhas)}
+                    >
+                      <Plus className="h-3 w-3" />
+                    </Button>
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {grupo.max_escolhas > 1 && (
+          <p className="text-xs text-muted-foreground">
+            Selecionados: {quantidadeGrupo(grupo.id)}/{grupo.max_escolhas}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  const renderObs = () => (
+    <div className="space-y-2">
+      <Label>Observação</Label>
+      <Textarea
+        value={obs}
+        onChange={(e) => setObs(e.target.value)}
+        maxLength={200}
+        placeholder="Ex.: sem cebola"
+      />
+    </div>
+  );
+
+  const renderTotais = () => (
+    <div className="border rounded-xl p-4 space-y-2">
+      {adicionaisSelecionados.map((adicional) => (
+        <div key={adicional.adicionalId} className="flex items-center justify-between text-sm text-muted-foreground">
+          <span>
+            {adicional.grupoNome}: {adicional.adicionalNome}
+            {adicional.quantidade > 1 && ` x${adicional.quantidade}`}
+          </span>
+          <span>{adicional.precoUnitario > 0 ? `+ ${brl(adicional.precoUnitario * adicional.quantidade)}` : "Grátis"}</span>
+        </div>
+      ))}
+      <div className="border-t pt-2 text-sm flex items-center justify-between">
+        <span>Unitário</span>
+        <span>{brl(subtotalUnit)}</span>
+      </div>
+      <div className="text-lg font-bold flex items-center justify-between">
+        <span>Total x{qtd}</span>
+        <span>{brl(total)}</span>
+      </div>
+    </div>
+  );
+
+  const renderResumo = () =>
+    produto && (
+      <div className="space-y-4">
+        <DialogHeader>
+          <DialogTitle className="text-2xl">Confira seu pedido</DialogTitle>
+        </DialogHeader>
+
+        <div className="flex items-center gap-3">
+          {produto.imagem_url && (
+            <div className="h-16 w-16 shrink-0 rounded-lg overflow-hidden border bg-muted">
+              <img src={produto.imagem_url} alt={produto.nome} className="w-full h-full object-cover" />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold leading-tight">{produto.nome}</div>
+            <div className="text-sm text-muted-foreground">{brl(precoBase)}</div>
+          </div>
+        </div>
+
+        <div className="divide-y border rounded-xl">
+          {grupos.map((grupo, i) => {
+            const escolhidos = adicionaisSelecionados.filter((a) => a.grupoId === grupo.id);
+            return (
+              <div key={grupo.id} className="flex items-start gap-3 p-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold">{grupo.nome}</div>
+                  <div className="text-sm text-muted-foreground">
+                    {escolhidos.length
+                      ? escolhidos
+                          .map((a) => (a.quantidade > 1 ? `${a.adicionalNome} x${a.quantidade}` : a.adicionalNome))
+                          .join(", ")
+                      : "Nenhum"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="text-sm font-semibold text-primary shrink-0"
+                  style={color ? { color } : undefined}
+                  onClick={() => goTo(i + 1)}
+                >
+                  Alterar
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {renderQuantidade()}
+        {renderObs()}
+        {renderTotais()}
+      </div>
+    );
+
+  const renderStepHeader = () => (
+    <div className="space-y-2">
+      <div className="flex gap-1" aria-hidden>
+        {Array.from({ length: totalSteps }).map((_, i) => (
+          <div
+            key={i}
+            className={cn("h-1.5 flex-1 rounded-full transition-colors", i <= step ? "bg-primary" : "bg-muted")}
+            style={i <= step && color ? { backgroundColor: color } : undefined}
+          />
+        ))}
+      </div>
+      <p className="text-xs font-medium text-muted-foreground">
+        Etapa {step + 1} de {totalSteps}
+        {grupoAtual && produto && ` · ${produto.nome}`}
+      </p>
+    </div>
+  );
+
+  // ---- Footer (stepped) ----
+  const renderStepFooter = () => {
+    let hint: string | null = null;
+    let label: string;
+    let action: () => void = () => goTo(step + 1);
+    let disabled = false;
+    let skip = false;
+
+    if (step === 0) {
+      label = "Continuar";
+      hint = `A seguir: ${grupos.map((g) => g.nome).join(", ")}`;
+    } else if (grupoAtual) {
+      const pendente = grupoPendente(grupoAtual);
+      const vazio = quantidadeGrupo(grupoAtual.id) === 0;
+      if (pendente) {
+        disabled = true;
+        label = "Próximo";
+        const falta = minimoGrupo(grupoAtual) - quantidadeGrupo(grupoAtual.id);
+        hint = `Escolha ${falta === 1 ? "1 opção" : `mais ${falta} opções`} para continuar`;
+      } else if (vazio) {
+        skip = true;
+        label = "Pular";
+      } else {
+        label = "Próximo";
+      }
+    } else {
+      label = `Adicionar ao carrinho - ${brl(total)}`;
+      action = handleConfirm;
+      disabled = !canConfirm;
+      if (!canConfirm) {
+        hint = `Complete: ${gruposObrigatoriosPendentes.map((g) => g.nome).join(", ")}`;
+      }
+    }
+
+    return (
+      <div className="border-t p-4 space-y-2">
+        {(hint || step !== lastStep) && (
+          <div className="flex items-center justify-between text-sm">
+            <span className={cn("text-muted-foreground", disabled && "text-destructive")}>{hint}</span>
+            {step !== lastStep && <span className="font-bold shrink-0 ml-3">{brl(total)}</span>}
+          </div>
+        )}
+        <div className="flex gap-2">
+          {step > 0 && (
+            <Button variant="outline" onClick={() => goTo(step - 1)}>
+              <ChevronLeft className="w-4 h-4" />
+              Voltar
+            </Button>
+          )}
+          <Button
+            className={cn("flex-1", !skip && "text-white")}
+            variant={skip ? "outline" : "default"}
+            style={skip ? undefined : primaryStyle}
+            onClick={action}
+            disabled={disabled}
+          >
+            {label}
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
+  // ---- Render ----
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <DialogContent className="max-w-2xl p-0 overflow-hidden">
-        <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+        <div ref={scrollRef} className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
           {loading && <p className="text-sm text-muted-foreground">Carregando adicionais...</p>}
 
-          {!loading && produto && (
-            <div className="space-y-4">
-              {produto.imagem_url && (
-                <div className="mx-auto w-full max-w-[280px] aspect-square rounded-xl overflow-hidden border bg-muted">
-                  <img src={produto.imagem_url} alt={produto.nome} className="w-full h-full object-cover" />
-                </div>
+          {!loading && useSteps && (
+            <>
+              {renderStepHeader()}
+              {step === 0 && renderProduto()}
+              {grupoAtual && (
+                <>
+                  <DialogHeader className="sr-only">
+                    <DialogTitle>{produto?.nome}</DialogTitle>
+                  </DialogHeader>
+                  {renderGrupo(grupoAtual, true)}
+                </>
               )}
-
-              <DialogHeader>
-                <DialogTitle className="text-2xl">{produto.nome}</DialogTitle>
-              </DialogHeader>
-
-              {produto.descricao && <p className="text-sm text-muted-foreground">{produto.descricao}</p>}
-
-              <div className="text-xl font-bold text-primary">{brl(precoBase)}</div>
-
-              <div className="flex items-center gap-3 border rounded-lg p-3">
-                <Label className="flex-1 font-semibold">Quantidade</Label>
-                <Button size="icon" variant="outline" onClick={() => setQtd((v) => Math.max(1, v - 1))}>
-                  <Minus className="w-4 h-4" />
-                </Button>
-                <span className="text-2xl font-bold w-10 text-center">{qtd}</span>
-                <Button size="icon" variant="outline" onClick={() => setQtd((v) => v + 1)}>
-                  <Plus className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
+              {step === lastStep && renderResumo()}
+            </>
           )}
 
-          {!loading && grupos.map((grupo) => (
-            <div key={grupo.id} className="space-y-4">
-              <div>
-                <h3 className="text-xl font-bold">{grupo.nome}</h3>
-                <p className="text-sm text-muted-foreground">{regraGrupo(grupo)}</p>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                {grupo.adicionais.map((adicional) => {
-                  const selected = isSelecionado(grupo.id, adicional.id);
-                  const qtdAdicional = quantidadeSelecionada(grupo.id, adicional.id);
-                  return (
-                    <button
-                      type="button"
-                      key={adicional.id}
-                      disabled={!adicional.disponivel}
-                      onClick={() =>
-                        toggleAdicional(grupo.id, adicional.id, grupo.max_escolhas, adicional.disponivel)
-                      }
-                      className={cn(
-                        "text-left border rounded-xl p-3 transition",
-                        selected ? "border-primary ring-2 ring-primary/30" : "border-border",
-                        !adicional.disponivel && "opacity-50 cursor-not-allowed bg-muted"
-                      )}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="font-semibold leading-tight">{adicional.nome}</div>
-                          <div className="text-sm text-muted-foreground mt-0.5">
-                            {Number(adicional.preco) > 0 ? `+ ${brl(Number(adicional.preco))}` : "Gratis"}
-                          </div>
-                        </div>
-                        {adicional.imagem_url && (
-                          <div className="h-14 w-14 shrink-0 rounded-md overflow-hidden border bg-muted">
-                            <img
-                              src={adicional.imagem_url}
-                              alt={adicional.nome}
-                              className="w-full h-full object-cover"
-                              onError={(e) => ((e.currentTarget.parentElement as HTMLDivElement).style.display = "none")}
-                            />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="mt-2 flex items-center gap-2">
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="outline"
-                          className="h-7 w-7"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateAdicionalQuantidade(grupo.id, adicional.id, -1, grupo.max_escolhas, adicional.disponivel);
-                          }}
-                          disabled={!adicional.disponivel || qtdAdicional === 0}
-                        >
-                          <Minus className="h-3 w-3" />
-                        </Button>
-                        <span className="w-6 text-center text-sm font-semibold">{qtdAdicional}</span>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="outline"
-                          className="h-7 w-7"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateAdicionalQuantidade(grupo.id, adicional.id, 1, grupo.max_escolhas, adicional.disponivel);
-                          }}
-                          disabled={!adicional.disponivel || (!selected && grupoCheio(grupo.id, grupo.max_escolhas))}
-                        >
-                          <Plus className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {grupo.max_escolhas > 1 && (
-                <p className="text-xs text-muted-foreground">
-                  Selecionados: {quantidadeGrupo(grupo.id)}/{grupo.max_escolhas}
-                </p>
-              )}
-            </div>
-          ))}
-
-          {!loading && produto && (
-            <div className="space-y-2">
-              <Label>Observacao</Label>
-              <Textarea
-                value={obs}
-                onChange={(e) => setObs(e.target.value)}
-                maxLength={200}
-                placeholder="Ex.: sem cebola"
-              />
-            </div>
-          )}
-
-          {!loading && (
-            <div className="border rounded-xl p-4 space-y-2">
-              {adicionaisSelecionados.map((adicional) => (
-                <div key={adicional.adicionalId} className="flex items-center justify-between text-sm text-muted-foreground">
-                  <span>{adicional.grupoNome}: {adicional.adicionalNome}</span>
-                  <span>{adicional.precoUnitario > 0 ? `+ ${brl(adicional.precoUnitario)}` : "Gratis"}</span>
-                </div>
-              ))}
-              <div className="border-t pt-2 text-sm flex items-center justify-between">
-                <span>Unitario</span>
-                <span>{brl(subtotalUnit)}</span>
-              </div>
-              <div className="text-lg font-bold flex items-center justify-between">
-                <span>Total x{qtd}</span>
-                <span>{brl(total)}</span>
-              </div>
-            </div>
+          {!loading && !useSteps && (
+            <>
+              {renderProduto()}
+              {grupos.map((grupo) => renderGrupo(grupo))}
+              {produto && renderObs()}
+              {renderTotais()}
+            </>
           )}
         </div>
 
-        <div className="border-t p-4 space-y-2">
-          {!canConfirm && (
-            <p className="text-xs text-destructive">
-              Complete os grupos obrigatorios: {gruposObrigatoriosPendentes.map((g) => g.nome).join(", ")}
-            </p>
-          )}
-          <div className="flex justify-end">
-            <Button
-              className="text-white"
-              style={color ? { backgroundColor: color } : undefined}
-              onClick={handleConfirm}
-              disabled={!canConfirm}
-            >
-              Adicionar ao carrinho - {brl(total)}
-            </Button>
+        {!loading && useSteps ? (
+          renderStepFooter()
+        ) : (
+          <div className="border-t p-4 space-y-2">
+            {!canConfirm && (
+              <p className="text-xs text-destructive">
+                Complete os grupos obrigatórios: {gruposObrigatoriosPendentes.map((g) => g.nome).join(", ")}
+              </p>
+            )}
+            <div className="flex justify-end">
+              <Button
+                className="text-white"
+                style={primaryStyle}
+                onClick={handleConfirm}
+                disabled={!canConfirm || loading}
+              >
+                Adicionar ao carrinho - {brl(total)}
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
       </DialogContent>
     </Dialog>
   );

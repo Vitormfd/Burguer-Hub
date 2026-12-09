@@ -1830,6 +1830,7 @@ export default function CardapioPublico() {
         priceResolver={precoEfetivo}
         color={cfg.cor_primaria}
         fallbackAllGroups={isHamburger(adicionando)}
+        stepped
       />
 
       <Sheet open={checkoutOpen} onOpenChange={setCheckoutOpen}>

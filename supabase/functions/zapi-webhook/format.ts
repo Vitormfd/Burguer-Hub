@@ -123,6 +123,8 @@ export interface LojaConfig {
   evolution_instance?: string | null;
   whatsapp_pedido_ativo: boolean;
   whatsapp_msg_boas_vindas: string;
+  /** Aviso de loja fechada, editável pelo dono; vazio usa MSG_LOJA_FECHADA_PADRAO. */
+  whatsapp_msg_loja_fechada?: string | null;
   tempo_entrega_min?: string;
   retirada_ativa?: boolean;
   hora_abertura?: string;
@@ -300,6 +302,16 @@ export const formatBoasVindas = (cfg: LojaConfig): string => {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+};
+
+export const MSG_LOJA_FECHADA_PADRAO = "🕐 Estamos fechados no momento.";
+
+export const formatLojaFechada = (cfg: LojaConfig): string => {
+  const texto = (cfg.whatsapp_msg_loja_fechada ?? "").trim();
+  if (!texto) return MSG_LOJA_FECHADA_PADRAO;
+  return texto
+    .replaceAll("{{loja}}", cfg.nome_loja)
+    .replaceAll("{{cardapio}}", buildCardapioUrl(cfg) || "(configure a URL do site em Configurações)");
 };
 
 export const formatCardapioLinkMsg = (cfg: LojaConfig): string => {

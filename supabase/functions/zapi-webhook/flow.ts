@@ -26,6 +26,7 @@ import {
   formatBoasVindas,
   formatCardapioLinkMsg,
   formatCart,
+  formatLojaFechada,
   formatOptionListAsText,
   formatPagamento,
   calcularTaxaEntregaWhatsapp,
@@ -167,7 +168,7 @@ async function avisarLojaFechada(
   }
 
   return {
-    messages: [textMsg("🕐 Estamos fechados no momento.")],
+    messages: [textMsg(formatLojaFechada(cfg))],
     etapa,
     dados: { ...dados, fechado_avisado_em: new Date().toISOString() },
     avisoFechado: true,

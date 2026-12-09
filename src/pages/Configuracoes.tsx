@@ -48,6 +48,8 @@ import { cn } from "@/lib/utils";
 import { buildCardapioUrl, getPublicAppUrl, resolveSiteUrl } from "@/lib/publicAppUrl";
 
 const SEM_VINCULO = "__none__";
+/** Igual ao default da coluna e ao fallback do robô (zapi-webhook/format.ts). */
+const MSG_LOJA_FECHADA_PADRAO = "🕐 Estamos fechados no momento.";
 
 interface ProdutoOpt {
   id: string;
@@ -524,6 +526,7 @@ export default function Configuracoes() {
         whatsapp_pedido_ativo: cfg.whatsapp_pedido_ativo ?? false,
         site_url: cfg.site_url?.trim() || getPublicAppUrl() || null,
         whatsapp_msg_boas_vindas: cfg.whatsapp_msg_boas_vindas,
+        whatsapp_msg_loja_fechada: cfg.whatsapp_msg_loja_fechada?.trim() || MSG_LOJA_FECHADA_PADRAO,
         whatsapp_msg_confirmado: cfg.whatsapp_msg_confirmado,
         whatsapp_msg_em_preparo: cfg.whatsapp_msg_em_preparo,
         whatsapp_msg_saiu_entrega: cfg.whatsapp_msg_saiu_entrega,
@@ -1612,6 +1615,34 @@ export default function Configuracoes() {
               />
               <p className="text-xs text-muted-foreground">
                 Variaveis: {"{{loja}}"} (nome da loja), {"{{cardapio}}"} (link do cardápio online)
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="msg-loja-fechada">Mensagem de loja fechada</Label>
+                {(cfg.whatsapp_msg_loja_fechada ?? MSG_LOJA_FECHADA_PADRAO) !== MSG_LOJA_FECHADA_PADRAO && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCfg({ ...cfg, whatsapp_msg_loja_fechada: MSG_LOJA_FECHADA_PADRAO })}
+                  >
+                    Restaurar padrão
+                  </Button>
+                )}
+              </div>
+              <Textarea
+                id="msg-loja-fechada"
+                rows={4}
+                value={cfg.whatsapp_msg_loja_fechada ?? MSG_LOJA_FECHADA_PADRAO}
+                onChange={(e) => setCfg({ ...cfg, whatsapp_msg_loja_fechada: e.target.value })}
+                placeholder={MSG_LOJA_FECHADA_PADRAO}
+              />
+              <p className="text-xs text-muted-foreground">
+                Enviada quando o cliente chama fora do horário ou com a loja fechada, no máximo uma vez a cada 12h.
+                Use para avisar o motivo, como folga ou manutenção. Variaveis: {"{{loja}}"}, {"{{cardapio}}"}.
+                Em branco, volta ao padrão.
               </p>
             </div>
 

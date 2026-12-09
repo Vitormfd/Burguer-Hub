@@ -18,7 +18,7 @@ export function createServiceClient(): SupabaseClient {
 
 const LOJA_CONFIG_COLUMNS =
   "id, owner_id, nome_loja, referencia, site_url, ativo, zapi_instance_id, zapi_token, zapi_client_token, " +
-  "zapi_ativo, whatsapp_provider, evolution_instance, whatsapp_pedido_ativo, whatsapp_msg_boas_vindas, tempo_entrega_min, " +
+  "zapi_ativo, whatsapp_provider, evolution_instance, whatsapp_pedido_ativo, whatsapp_msg_boas_vindas, whatsapp_msg_loja_fechada, tempo_entrega_min, " +
   "retirada_ativa, hora_abertura, hora_fechamento, horario_funcionamento, endereco_estabelecimento, " +
   "frete_gratis_ativo, frete_gratis_minimo";
 

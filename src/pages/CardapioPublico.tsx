@@ -1539,7 +1539,7 @@ export default function CardapioPublico() {
       <header className="relative paper-bg">
         <div className="relative h-24 sm:h-30 md:h-36 overflow-hidden">
           {cfg.banner_url ? (
-            <ImgOtimizada src={cfg.banner_url} largura={640} loading="eager" alt="Banner" className="w-full h-full object-cover object-center" />
+            <ImgOtimizada src={cfg.banner_url} largura={960} loading="eager" alt="Banner" className="w-full h-full object-cover object-center" />
           ) : (
             <div className="w-full h-full" style={{ background: `linear-gradient(125deg, ${cfg.cor_primaria}, #00000066)` }} />
           )}
@@ -1718,7 +1718,7 @@ export default function CardapioPublico() {
               <div key={idx} className="flex gap-3 p-3 rounded-xl border bg-white shadow-sm">
                 <div className="w-14 h-14 rounded-lg bg-muted overflow-hidden shrink-0">
                   {i.produto.imagem_url ? (
-                    <ImgOtimizada src={i.produto.imagem_url} largura={56} loading="eager" alt="" className="w-full h-full object-cover" />
+                    <ImgOtimizada src={i.produto.imagem_url} largura={84} loading="eager" alt="" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full grid place-items-center"><UtensilsCrossed className="w-6 h-6 opacity-30" /></div>
                   )}

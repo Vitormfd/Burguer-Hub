@@ -67,7 +67,7 @@ export function CardPromocao({ produto: p, onOpen }: { produto: Produto; onOpen:
       <div className="flex gap-3">
         <div className="w-16 h-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
           {p.imagem_url ? (
-            <ImgOtimizada src={p.imagem_url} largura={64} alt="" className="w-full h-full object-cover" />
+            <ImgOtimizada src={p.imagem_url} largura={96} alt="" className="w-full h-full object-cover" />
           ) : (
             <SemFoto className="w-5 h-5" />
           )}
@@ -139,7 +139,7 @@ export function CardProduto({
         <div className="relative justify-self-end mt-1">
           <div className="w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] rounded-lg overflow-hidden bg-zinc-100">
             {p.imagem_url ? (
-              <ImgOtimizada src={p.imagem_url} largura={88} alt="" className="w-full h-full object-cover" />
+              <ImgOtimizada src={p.imagem_url} largura={132} alt="" className="w-full h-full object-cover" />
             ) : (
               <SemFoto className="w-7 h-7" />
             )}

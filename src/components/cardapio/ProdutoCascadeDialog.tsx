@@ -258,7 +258,7 @@ export default function ProdutoCascadeDialog({
       <div className="space-y-4">
         {produto.imagem_url && (
           <div className="mx-auto w-full max-w-[280px] aspect-square rounded-xl overflow-hidden border bg-muted">
-            <ImgOtimizada src={produto.imagem_url} largura={280} loading="eager" alt={produto.nome} className="w-full h-full object-cover" />
+            <ImgOtimizada src={produto.imagem_url} largura={420} loading="eager" alt={produto.nome} className="w-full h-full object-cover" />
           </div>
         )}
 
@@ -320,7 +320,7 @@ export default function ProdutoCascadeDialog({
                     <div className="h-14 w-14 shrink-0 rounded-md overflow-hidden border bg-muted">
                       <ImgOtimizada
                         src={adicional.imagem_url}
-                        largura={56}
+                        largura={84}
                         alt=""
                         className="w-full h-full object-cover"
                         onError={(e) => ((e.currentTarget.parentElement as HTMLDivElement).style.display = "none")}
@@ -427,7 +427,7 @@ export default function ProdutoCascadeDialog({
         <div className="flex items-center gap-3">
           {produto.imagem_url && (
             <div className="h-16 w-16 shrink-0 rounded-lg overflow-hidden border bg-muted">
-              <ImgOtimizada src={produto.imagem_url} largura={64} loading="eager" alt={produto.nome} className="w-full h-full object-cover" />
+              <ImgOtimizada src={produto.imagem_url} largura={96} loading="eager" alt={produto.nome} className="w-full h-full object-cover" />
             </div>
           )}
           <div className="min-w-0 flex-1">

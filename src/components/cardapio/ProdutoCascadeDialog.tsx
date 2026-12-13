@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, Clock, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -6,7 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { brl } from "@/lib/format";
-import { loadGruposProduto, type GrupoComAdicionais } from "@/lib/adicionais";
+import { buscarGruposProduto, gruposProdutoEmCache, type GrupoComAdicionais } from "@/lib/adicionais";
+import { imagemOtimizada } from "@/lib/imagemOtimizada";
 import ImgOtimizada from "@/components/cardapio/ImgOtimizada";
 import type { Adicional, Produto } from "@/types/db";
 import type { CartItem } from "@/components/cardapio/cartTypes";
@@ -51,30 +52,48 @@ export default function ProdutoCascadeDialog({
   const [step, setStep] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const advanceTimer = useRef<number>();
+  const stepRef = useRef(step);
+  stepRef.current = step;
 
   const precoBase = useMemo(() => {
     if (!produto) return 0;
     return priceResolver ? priceResolver(produto) : Number(produto.preco);
   }, [priceResolver, produto]);
 
-  useEffect(() => {
+  // Layout effect: the reset must land before the first paint, or the previous product's groups flash.
+  useLayoutEffect(() => {
     if (!open || !produto) return;
 
     setQtd(1);
     setObs("");
     setSelecionados({});
-    setGrupos([]);
     setStep(0);
 
     if (fechadoMsg) {
+      setGrupos([]);
       setLoading(false);
       return;
     }
 
-    setLoading(true);
-    loadGruposProduto(produto.id, { fallbackAllAvailable: fallbackAllGroups })
-      .then((data) => setGrupos(data.filter((g) => g.disponivel)))
-      .finally(() => setLoading(false));
+    // Open at once with the groups in memory, then refresh them in the background.
+    const opcoes = { fallbackAllAvailable: fallbackAllGroups };
+    const emCache = gruposProdutoEmCache(produto, opcoes);
+    setGrupos(emCache ?? []);
+    setLoading(!emCache);
+
+    let atual = true;
+    buscarGruposProduto(produto, opcoes)
+      .then((data) => {
+        // Never swap the steps under a customer who is already choosing.
+        if (atual && (!emCache || stepRef.current === 0)) setGrupos(data);
+      })
+      .catch((error) => console.error("Falha ao carregar adicionais", error))
+      .finally(() => {
+        if (atual) setLoading(false);
+      });
+    return () => {
+      atual = false;
+    };
   }, [open, produto, fallbackAllGroups, fechadoMsg]);
 
   useEffect(() => {
@@ -257,7 +276,11 @@ export default function ProdutoCascadeDialog({
     produto && (
       <div className="space-y-4">
         {produto.imagem_url && (
-          <div className="mx-auto w-full max-w-[280px] aspect-square rounded-xl overflow-hidden border bg-muted">
+          // The card's small photo is already downloaded: show it until the large one arrives.
+          <div
+            className="mx-auto w-full max-w-[280px] aspect-square rounded-xl overflow-hidden border bg-muted bg-cover bg-center"
+            style={{ backgroundImage: `url("${imagemOtimizada(produto.imagem_url, 132)}")` }}
+          >
             <ImgOtimizada src={produto.imagem_url} largura={420} loading="eager" alt={produto.nome} className="w-full h-full object-cover" />
           </div>
         )}
@@ -557,29 +580,23 @@ export default function ProdutoCascadeDialog({
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <DialogContent className="max-w-2xl p-0 overflow-hidden">
         <div ref={scrollRef} className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
-          {loading && <p className="text-sm text-muted-foreground">Carregando adicionais...</p>}
+          {useSteps && renderStepHeader()}
 
-          {!loading && useSteps && (
+          {/* The product never waits for the add-ons; only what depends on them does. */}
+          {(!useSteps || step === 0) && renderProduto()}
+
+          {grupoAtual && (
             <>
-              {renderStepHeader()}
-              {step === 0 && renderProduto()}
-              {grupoAtual && (
-                <>
-                  <DialogHeader className="sr-only">
-                    <DialogTitle>{produto?.nome}</DialogTitle>
-                  </DialogHeader>
-                  {renderGrupo(grupoAtual, true)}
-                </>
-              )}
-              {step === lastStep && renderResumo()}
+              <DialogHeader className="sr-only">
+                <DialogTitle>{produto?.nome}</DialogTitle>
+              </DialogHeader>
+              {renderGrupo(grupoAtual, true)}
             </>
           )}
-
-          {!loading && !useSteps && fechadoMsg && renderProduto()}
+          {useSteps && step === lastStep && renderResumo()}
 
           {!loading && !useSteps && !fechadoMsg && (
             <>
-              {renderProduto()}
               {grupos.map((grupo) => renderGrupo(grupo))}
               {produto && renderObs()}
               {renderTotais()}
@@ -597,10 +614,11 @@ export default function ProdutoCascadeDialog({
               Entendi
             </Button>
           </div>
-        ) : !loading && useSteps ? (
+        ) : useSteps ? (
           renderStepFooter()
         ) : (
           <div className="border-t p-4 space-y-2">
+            {loading && <p className="text-sm text-muted-foreground">Carregando opções...</p>}
             {!canConfirm && (
               <p className="text-xs text-destructive">
                 Complete os grupos obrigatórios: {gruposObrigatoriosPendentes.map((g) => g.nome).join(", ")}

@@ -74,6 +74,7 @@ import {
 } from "@/lib/fidelidade";
 import { buildWhatsappPedidoDados, sendWhatsapp } from "@/lib/whatsapp";
 import { precoEfetivo } from "@/lib/produtos";
+import { precarregarAdicionais } from "@/lib/adicionais";
 import {
   getCarrosselSlides,
   produtosDaPromocao,
@@ -316,6 +317,11 @@ export default function CardapioPublico() {
 
   useEffect(() => {
     if (visitaOwnerId) registrarEtapaCardapio(visitaOwnerId, ETAPA_VISITA.abriu);
+  }, [visitaOwnerId]);
+
+  // Have the add-ons ready before the first tap on a product.
+  useEffect(() => {
+    if (visitaOwnerId) precarregarAdicionais(visitaOwnerId);
   }, [visitaOwnerId]);
 
   useEffect(() => {

@@ -75,6 +75,7 @@ export async function loadCardapioIa(supabase: SupabaseClient, ownerId: string):
       .select("id, nome, descricao, preco, preco_promocional, promocao, categoria_id, ordem")
       .eq("owner_id", ownerId)
       .eq("disponivel", true)
+      .eq("somente_local", false)
       .order("ordem"),
     supabase.from("grupos_adicionais").select("id, nome").eq("owner_id", ownerId).eq("disponivel", true),
   ]);

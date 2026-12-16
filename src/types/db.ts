@@ -44,6 +44,7 @@ export interface Produto {
   preco: number;
   disponivel: boolean;
   destaque?: boolean;
+  somente_local?: boolean;
   imagem_url: string | null;
   promocao?: boolean;
   preco_promocional?: number | null;

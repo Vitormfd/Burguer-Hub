@@ -232,7 +232,8 @@ export default function CardapioPublico() {
 
       const cs = (cat || []) as Categoria[];
       setCategorias(cs);
-      setProdutos((prod || []) as Produto[]);
+      // Produtos "somente no local" ficam fora do cardápio digital (só o dono lança no sistema).
+      setProdutos(((prod || []) as Produto[]).filter((p) => !p.somente_local));
       setRecompensas((rewards || []) as Recompensa[]);
       setBairros((b || []) as BairroTaxa[]);
       if (cs[0]) setActiveCat(cs[0].id);

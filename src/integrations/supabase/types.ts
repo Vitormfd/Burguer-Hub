@@ -768,6 +768,7 @@ export type Database = {
           preco_promocional: number | null
           promocao: boolean
           serve_texto: string | null
+          somente_local: boolean
         }
         Insert: {
           categoria_id?: string | null
@@ -783,6 +784,7 @@ export type Database = {
           preco_promocional?: number | null
           promocao?: boolean
           serve_texto?: string | null
+          somente_local?: boolean
         }
         Update: {
           categoria_id?: string | null
@@ -798,6 +800,7 @@ export type Database = {
           preco_promocional?: number | null
           promocao?: boolean
           serve_texto?: string | null
+          somente_local?: boolean
         }
         Relationships: [
           {

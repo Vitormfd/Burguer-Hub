@@ -25,6 +25,7 @@ const schema = z.object({
   imagem_url: z.string().trim().max(500).optional().or(z.literal("")),
   disponivel: z.boolean(),
   destaque: z.boolean(),
+  somente_local: z.boolean(),
   promocao: z.boolean(),
   preco_promocional: z.number().min(0).max(9999).nullable(),
   ordem: z.number().int().min(0).max(9999).optional(),
@@ -48,6 +49,7 @@ export default function ProdutoDialog({ open, produto, categorias, defaultCatego
   const [imagemUrl, setImagemUrl] = useState("");
   const [disponivel, setDisponivel] = useState(true);
   const [destaque, setDestaque] = useState(false);
+  const [somenteLocal, setSomenteLocal] = useState(false);
   const [promocao, setPromocao] = useState(false);
   const [precoPromo, setPrecoPromo] = useState("");
   const [busy, setBusy] = useState(false);
@@ -88,6 +90,7 @@ export default function ProdutoDialog({ open, produto, categorias, defaultCatego
     setImagemUrl(produto?.imagem_url ?? "");
     setDisponivel(produto?.disponivel ?? true);
     setDestaque(produto?.destaque ?? false);
+    setSomenteLocal(produto?.somente_local ?? false);
     setPromocao(produto?.promocao ?? false);
     setPrecoPromo(produto?.preco_promocional != null ? String(produto.preco_promocional) : "");
     setOrdem(produto?.ordem ?? 0);
@@ -186,6 +189,7 @@ export default function ProdutoDialog({ open, produto, categorias, defaultCatego
       imagem_url: imagemUrl,
       disponivel,
       destaque,
+      somente_local: somenteLocal,
       promocao,
       preco_promocional: promocao && precoPromo ? Number(precoPromo.replace(",", ".")) : null,
       ordem: ordem,
@@ -198,6 +202,7 @@ export default function ProdutoDialog({ open, produto, categorias, defaultCatego
       categoria_id: parsed.data.categoria_id,
       disponivel: parsed.data.disponivel,
       destaque: parsed.data.destaque,
+      somente_local: parsed.data.somente_local,
       descricao: parsed.data.descricao || null,
       serve_texto: parsed.data.serve_texto || null,
       imagem_url: parsed.data.imagem_url || null,
@@ -334,6 +339,14 @@ export default function ProdutoDialog({ open, produto, categorias, defaultCatego
               <p className="text-xs text-muted-foreground">Produto aparece na seção ⭐ Destaques</p>
             </div>
             <Switch id="p-destaque" checked={destaque} onCheckedChange={setDestaque} />
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border p-3">
+            <div>
+              <Label htmlFor="p-somente-local" className="cursor-pointer">Somente no local</Label>
+              <p className="text-xs text-muted-foreground">Não aparece no cardápio digital (delivery). Só você lança pelo sistema, em mesas e balcão</p>
+            </div>
+            <Switch id="p-somente-local" checked={somenteLocal} onCheckedChange={setSomenteLocal} />
           </div>
 
           <div className="rounded-lg border p-3 space-y-3">

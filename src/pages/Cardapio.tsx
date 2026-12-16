@@ -272,6 +272,7 @@ export default function Cardapio() {
                           <Badge variant="outline" className="text-xs italic">Sem categoria</Badge>
                         )}
                         {p.destaque && <Badge className="text-xs bg-amber-500 text-black">⭐ Destaque</Badge>}
+                        {p.somente_local && <Badge variant="outline" className="text-xs">🍽️ Só no local</Badge>}
                         {!p.disponivel && <Badge variant="outline" className="text-xs">Indisponível</Badge>}
                       </div>
                       <div className="flex items-center justify-between pt-2 border-t mt-2">

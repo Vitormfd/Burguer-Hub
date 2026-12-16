@@ -367,6 +367,7 @@ export async function loadProdutos(
     .eq("owner_id", ownerId)
     .eq("categoria_id", categoriaId)
     .eq("disponivel", true)
+    .eq("somente_local", false)
     .order("ordem", { ascending: true });
   return data || [];
 }

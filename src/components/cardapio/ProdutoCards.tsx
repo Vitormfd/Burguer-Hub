@@ -27,8 +27,8 @@ function SemFoto({ className }: { className: string }) {
   );
 }
 
-/** Small card in the horizontal "Destaques" / "Mais Pedidos" strip. */
-export function CardDestaque({ produto: p, favorito, onOpen }: { produto: Produto; favorito: boolean; onOpen: (p: Produto) => void }) {
+/** Small card in the horizontal "Destaques" strip. */
+export function CardDestaque({ produto: p, onOpen }: { produto: Produto; onOpen: (p: Produto) => void }) {
   return (
     <article className={cn("relative shrink-0 w-[132px] cursor-pointer", CARTAO_FOCO)}>
       <div className="relative h-[76px] rounded-md overflow-hidden bg-zinc-200 shadow-sm">
@@ -36,9 +36,6 @@ export function CardDestaque({ produto: p, favorito, onOpen }: { produto: Produt
           <ImgOtimizada src={p.imagem_url} largura={132} alt="" className="w-full h-full object-cover" />
         ) : (
           <SemFoto className="w-7 h-7" />
-        )}
-        {favorito && (
-          <span className="absolute top-1.5 left-1.5 bg-amber-100 text-amber-700 text-[10px] font-semibold px-1.5 py-0.5 rounded-full">🔥 O favorito!</span>
         )}
       </div>
       <div className="pt-1 px-0.5">

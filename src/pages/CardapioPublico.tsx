@@ -385,38 +385,10 @@ export default function CardapioPublico() {
     return categorias.filter((c) => comProduto.has(c.id));
   }, [categorias, produtosFiltrados]);
 
-  // Produtos que o dono marcou como destaque no painel têm prioridade.
-  // Sem nenhum marcado, a faixa mostra os mais vendidos (ou as promoções).
+  // The carousel and the highlights strip only show what the owner set up in the panel:
+  // nothing is filled in automatically, and an empty one is not rendered.
   const destaquesDoDono = useMemo(() => produtos.filter((p) => p.destaque), [produtos]);
-  const usandoDestaquesDoDono = destaquesDoDono.length > 0;
-  const maisPedidos = useMemo(() => {
-    if (destaquesDoDono.length) return destaquesDoDono;
-    const top = produtos.filter((p) => topSellers.has(p.id));
-    return top.length ? top : promocoes.slice(0, 6);
-  }, [produtos, topSellers, promocoes, destaquesDoDono]);
-
-  const bannerSlides = useMemo((): CarrosselSlide[] => {
-    const configuradas = getCarrosselSlides(cfg);
-    if (configuradas.length > 0) return configuradas;
-
-    const fromProdutos: CarrosselSlide[] = [];
-    const seen = new Set<string>();
-
-    const pushProduto = (p: Produto) => {
-      if (!p.imagem_url || seen.has(p.imagem_url)) return;
-      seen.add(p.imagem_url);
-      fromProdutos.push({ url: p.imagem_url, produto_id: p.id, promocao_id: null });
-    };
-
-    if (cfg?.banner_url && !seen.has(cfg.banner_url)) {
-      seen.add(cfg.banner_url);
-      fromProdutos.push({ url: cfg.banner_url, produto_id: null, promocao_id: null });
-    }
-    promocoes.forEach(pushProduto);
-    maisPedidos.forEach(pushProduto);
-
-    return fromProdutos.slice(0, 6);
-  }, [cfg, promocoes, maisPedidos]);
+  const bannerSlides = useMemo((): CarrosselSlide[] => getCarrosselSlides(cfg), [cfg]);
 
   const categoriaById = useMemo(() => new Map(categorias.map((c) => [c.id, c])), [categorias]);
   const fidelidadeCliente = fidelidadeBusca?.cliente ?? null;
@@ -1570,25 +1542,29 @@ export default function CardapioPublico() {
           }}
         />
 
-        <div className="max-w-4xl mx-auto px-3 pb-2">
-          <div className="rounded-lg p-0 bg-transparent border-0 shadow-none">
-            <CarrosselBanners
-              slides={bannerSlides}
-              indice={bannerIndex}
-              onIndiceChange={setBannerIndex}
-              onSlideClick={handleBannerClick}
-              cor={cfg.cor_primaria}
-              nomeLoja={cfg.nome_loja}
-            />
+        {(bannerSlides.length > 0 || destaquesDoDono.length > 0) && (
+          <div className="max-w-4xl mx-auto px-3 pb-2">
+            {bannerSlides.length > 0 && (
+              <CarrosselBanners
+                slides={bannerSlides}
+                indice={bannerIndex}
+                onIndiceChange={setBannerIndex}
+                onSlideClick={handleBannerClick}
+              />
+            )}
 
-            <h2 className="text-[16px] sm:text-[17px] font-semibold mb-2 text-center tracking-tight">{usandoDestaquesDoDono ? "⭐ Destaques" : "Mais Pedidos"}</h2>
-            <div className="mx-auto w-full max-w-[700px] flex gap-3 overflow-x-auto no-scrollbar pb-1">
-              {maisPedidos.map((p, i) => (
-                <CardDestaque key={`top-${p.id}`} produto={p} favorito={i === 0 && !usandoDestaquesDoDono} onOpen={openAdd} />
-              ))}
-            </div>
+            {destaquesDoDono.length > 0 && (
+              <>
+                <h2 className="text-[16px] sm:text-[17px] font-semibold mb-2 text-center tracking-tight">⭐ Destaques</h2>
+                <div className="mx-auto w-full max-w-[700px] flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                  {destaquesDoDono.map((p) => (
+                    <CardDestaque key={`top-${p.id}`} produto={p} onOpen={openAdd} />
+                  ))}
+                </div>
+              </>
+            )}
           </div>
-        </div>
+        )}
       </header>
 
       {!aberta && (

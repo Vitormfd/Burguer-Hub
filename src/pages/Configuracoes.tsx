@@ -852,7 +852,7 @@ export default function Configuracoes() {
                   Exibidas no carrossel grande do cardápio. Vincule um produto ou uma promoção para que o clique adicione ao carrinho.
                 </p>
                 {getCarrosselSlides(cfg).length === 0 ? (
-                  <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">Nenhuma imagem adicionada no carrossel ainda.</div>
+                  <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">Nenhuma imagem adicionada ainda. Sem imagens, o carrossel não aparece no cardápio.</div>
                 ) : (
                   <div className="grid sm:grid-cols-2 gap-4">
                     {getCarrosselSlides(cfg).map((slide, idx) => (

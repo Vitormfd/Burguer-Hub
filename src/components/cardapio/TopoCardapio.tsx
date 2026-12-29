@@ -125,59 +125,41 @@ export function CarrosselBanners({
   indice,
   onIndiceChange,
   onSlideClick,
-  cor,
-  nomeLoja,
 }: {
   slides: CarrosselSlide[];
   indice: number;
   onIndiceChange: (idx: number) => void;
   onSlideClick: (slide: CarrosselSlide) => void;
-  cor: string;
-  nomeLoja: string;
 }) {
   return (
     <div className="mx-auto w-full max-w-[620px]">
       <div className="relative overflow-hidden rounded-[12px] bg-zinc-100" style={{ aspectRatio: "16 / 10.4" }}>
-        {slides.length > 0 ? (
-          <>
-            {slides.map((slide, idx) => {
-              const clickable = slideIsClickable(slide);
-              return (
-                <button
-                  key={`${slide.url}-${idx}`}
-                  type="button"
-                  disabled={!clickable}
-                  aria-label={clickable ? `Adicionar promoção do banner ${idx + 1}` : `Banner ${idx + 1}`}
-                  onClick={() => onSlideClick(slide)}
-                  className={cn(
-                    "absolute inset-0 block h-full w-full p-0 border-0 bg-transparent transition-opacity duration-500",
-                    idx === indice ? "opacity-100" : "opacity-0 pointer-events-none",
-                    clickable ? "cursor-pointer" : "cursor-default",
-                  )}
-                >
-                  <ImgOtimizada
-                    src={slide.url}
-                    largura={620}
-                    alt={`Banner ${idx + 1}`}
-                    className="h-full w-full object-cover"
-                    loading={idx === 0 ? "eager" : "lazy"}
-                    draggable={false}
-                  />
-                </button>
-              );
-            })}
-          </>
-        ) : (
-          <div
-            className="absolute inset-0 grid place-items-center text-white text-center p-4"
-            style={{ background: `linear-gradient(135deg, ${cor}, #111827)` }}
-          >
-            <div>
-              <p className="text-sm uppercase tracking-[0.2em] opacity-80">Destaque da casa</p>
-              <p className="text-2xl sm:text-4xl font-black">{nomeLoja}</p>
-            </div>
-          </div>
-        )}
+        {slides.map((slide, idx) => {
+          const clickable = slideIsClickable(slide);
+          return (
+            <button
+              key={`${slide.url}-${idx}`}
+              type="button"
+              disabled={!clickable}
+              aria-label={clickable ? `Adicionar promoção do banner ${idx + 1}` : `Banner ${idx + 1}`}
+              onClick={() => onSlideClick(slide)}
+              className={cn(
+                "absolute inset-0 block h-full w-full p-0 border-0 bg-transparent transition-opacity duration-500",
+                idx === indice ? "opacity-100" : "opacity-0 pointer-events-none",
+                clickable ? "cursor-pointer" : "cursor-default",
+              )}
+            >
+              <ImgOtimizada
+                src={slide.url}
+                largura={620}
+                alt={`Banner ${idx + 1}`}
+                className="h-full w-full object-cover"
+                loading={idx === 0 ? "eager" : "lazy"}
+                draggable={false}
+              />
+            </button>
+          );
+        })}
       </div>
 
       {slides.length > 1 && (

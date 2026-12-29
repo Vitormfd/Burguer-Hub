@@ -336,7 +336,7 @@ export default function ProdutoDialog({ open, produto, categorias, defaultCatego
           <div className="flex items-center justify-between rounded-lg border p-3">
             <div>
               <Label htmlFor="p-destaque" className="cursor-pointer">Destaque no cardápio público</Label>
-              <p className="text-xs text-muted-foreground">Produto aparece na seção ⭐ Destaques</p>
+              <p className="text-xs text-muted-foreground">Aparece na seção ⭐ Destaques. Sem nenhum produto marcado, a seção fica oculta</p>
             </div>
             <Switch id="p-destaque" checked={destaque} onCheckedChange={setDestaque} />
           </div>
@@ -353,7 +353,7 @@ export default function ProdutoDialog({ open, produto, categorias, defaultCatego
             <div className="flex items-center justify-between">
               <div>
                 <Label htmlFor="p-promo" className="cursor-pointer">Em promoção</Label>
-                <p className="text-xs text-muted-foreground">Aparece no carrossel de promoções</p>
+                <p className="text-xs text-muted-foreground">Aparece na seção de promoções</p>
               </div>
               <Switch id="p-promo" checked={promocao} onCheckedChange={setPromocao} />
             </div>

@@ -31,9 +31,13 @@ function SemFoto({ className }: { className: string }) {
 function CardDestaque({ produto: p, onOpen }: { produto: Produto; onOpen: (p: Produto) => void }) {
   return (
     <article className={cn("relative shrink-0 w-[132px] cursor-pointer", CARTAO_FOCO)}>
-      <div className="relative h-[76px] rounded-md overflow-hidden bg-zinc-200 shadow-sm">
+      <div className="relative h-[132px] rounded-md overflow-hidden bg-zinc-200 shadow-sm">
         {p.imagem_url ? (
-          <ImgOtimizada src={p.imagem_url} largura={132} alt="" className="w-full h-full object-cover" />
+          <>
+            {/* The whole photo always shows; a blurred copy fills what is left when it is not square. */}
+            <ImgOtimizada src={p.imagem_url} largura={132} alt="" className="absolute inset-0 w-full h-full object-cover scale-110 blur-md" />
+            <ImgOtimizada src={p.imagem_url} largura={132} alt="" className="relative w-full h-full object-contain" />
+          </>
         ) : (
           <SemFoto className="w-7 h-7" />
         )}
@@ -63,7 +67,7 @@ export function FaixaProdutos({ titulo, produtos, onOpen }: { titulo: string; pr
   return (
     <section className="mt-2">
       <h2 className="text-[16px] sm:text-[17px] font-semibold mb-2 text-center tracking-tight">{titulo}</h2>
-      <div className="mx-auto w-full max-w-[700px] flex gap-3 overflow-x-auto no-scrollbar pb-1">
+      <div className="mx-auto w-full max-w-[708px] flex gap-3 overflow-x-auto no-scrollbar pb-1">
         {produtos.map((p) => (
           <CardDestaque key={p.id} produto={p} onOpen={onOpen} />
         ))}

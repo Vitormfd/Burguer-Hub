@@ -121,6 +121,7 @@ export type Database = {
           banner_url: string | null
           carrossel_imagens: string[]
           carrossel_slides: Json
+          mais_pedidos_ids: string[]
           cor_primaria: string
           created_at: string
           fidelidade_ativa: boolean
@@ -147,6 +148,7 @@ export type Database = {
           banner_url?: string | null
           carrossel_imagens?: string[]
           carrossel_slides?: Json
+          mais_pedidos_ids?: string[]
           cor_primaria?: string
           created_at?: string
           fidelidade_ativa?: boolean
@@ -173,6 +175,7 @@ export type Database = {
           banner_url?: string | null
           carrossel_imagens?: string[]
           carrossel_slides?: Json
+          mais_pedidos_ids?: string[]
           cor_primaria?: string
           created_at?: string
           fidelidade_ativa?: boolean

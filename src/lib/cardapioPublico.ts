@@ -129,3 +129,9 @@ export const writeCartCache = (storeKey: string, cart: CartItem[]) => {
     // Ignore storage limits/private mode
   }
 };
+
+/** Products in the order of `ids`; ids without a matching product (deleted or hidden) are skipped. */
+export function produtosNaOrdem<T extends { id: string }>(produtos: T[], ids: string[] | null | undefined): T[] {
+  const porId = new Map(produtos.map((p) => [p.id, p]));
+  return (ids ?? []).map((id) => porId.get(id)).filter((p): p is T => !!p);
+}

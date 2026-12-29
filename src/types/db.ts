@@ -193,6 +193,8 @@ export interface Configuracao {
   carrossel_imagens: string[];
   /** Slides com URL e vínculo opcional a produto/promoção. */
   carrossel_slides?: CarrosselSlide[];
+  /** Produtos da faixa "Mais Pedidos" do cardápio, na ordem escolhida pelo dono. */
+  mais_pedidos_ids?: string[];
   cor_primaria: string;
   ativo: boolean;
   hora_abertura: string;

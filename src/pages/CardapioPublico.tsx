@@ -49,13 +49,14 @@ import { cn } from "@/lib/utils";
 import type { BairroTaxa, CarrosselSlide, Categoria, Cliente, Configuracao, Cupom, HorarioFuncionamentoDia, Produto, Recompensa, TipoEntrega } from "@/types/db";
 import ProdutoCascadeDialog from "@/components/cardapio/ProdutoCascadeDialog";
 import ImgOtimizada from "@/components/cardapio/ImgOtimizada";
-import { CardDestaque, CardProduto, CardPromocao } from "@/components/cardapio/ProdutoCards";
+import { CardProduto, CardPromocao, FaixaProdutos } from "@/components/cardapio/ProdutoCards";
 import { CarrosselBanners, FaixaFidelidade, InfoLoja, NavCategorias } from "@/components/cardapio/TopoCardapio";
 import {
   DIAS_SEMANA_LABEL,
   encodeKdsItemObservation,
   normalizeBairroName,
   normalizeHexColor,
+  produtosNaOrdem,
   readCartCache,
   readCheckoutProfileCache,
   semAcento,
@@ -136,7 +137,6 @@ export default function CardapioPublico() {
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [recompensas, setRecompensas] = useState<Recompensa[]>([]);
   const [bairros, setBairros] = useState<BairroTaxa[]>([]);
-  const [topSellers, setTopSellers] = useState<Set<string>>(new Set());
   // Loja sem assinatura: clientes veem "indisponível"; o dono logado vê a prévia.
   const [situacaoLoja, setSituacaoLoja] = useState<"ativa" | "previa" | "indisponivel">("ativa");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -214,7 +214,7 @@ export default function CardapioPublico() {
         })();
       }
       
-      const [{ data: cat }, { data: prod }, { data: rewards }, { data: b }, { data: itens }] = await Promise.all([
+      const [{ data: cat }, { data: prod }, { data: rewards }, { data: b }] = await Promise.all([
         ownerId
           ? (supabase.from("categorias") as any).select("*").eq("owner_id", ownerId).eq("ativo", true).order("ordem").order("nome")
           : supabase.from("categorias").select("*").eq("ativo", true).order("ordem").order("nome"),
@@ -227,7 +227,6 @@ export default function CardapioPublico() {
         ownerId
           ? (supabase.from("bairros_taxas") as any).select("*").eq("owner_id", ownerId).eq("ativo", true).order("nome")
           : supabase.from("bairros_taxas").select("*").eq("ativo", true).order("nome"),
-        supabase.from("pedido_itens").select("produto_id, quantidade").limit(1000),
       ]);
 
       const cs = (cat || []) as Categoria[];
@@ -242,16 +241,6 @@ export default function CardapioPublico() {
         void carregarPromocoesAtivas(String(ownerId)).then(setPromocoesCampanha);
       }
 
-      const counts = new Map<string, number>();
-      (itens || []).forEach((i: any) => {
-        if (!i.produto_id) return;
-        counts.set(i.produto_id, (counts.get(i.produto_id) || 0) + (i.quantidade || 0));
-      });
-      const top = [...counts.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 6)
-        .map(([id]) => id);
-      setTopSellers(new Set(top));
     })();
   }, [referencia]);
 
@@ -385,8 +374,10 @@ export default function CardapioPublico() {
     return categorias.filter((c) => comProduto.has(c.id));
   }, [categorias, produtosFiltrados]);
 
-  // The carousel and the highlights strip only show what the owner set up in the panel:
+  // The carousel and the two product strips only show what the owner set up in the panel:
   // nothing is filled in automatically, and an empty one is not rendered.
+  const maisPedidos = useMemo(() => produtosNaOrdem(produtos, cfg?.mais_pedidos_ids), [produtos, cfg]);
+  const maisPedidosIds = useMemo(() => new Set(maisPedidos.map((p) => p.id)), [maisPedidos]);
   const destaquesDoDono = useMemo(() => produtos.filter((p) => p.destaque), [produtos]);
   const bannerSlides = useMemo((): CarrosselSlide[] => getCarrosselSlides(cfg), [cfg]);
 
@@ -1542,7 +1533,7 @@ export default function CardapioPublico() {
           }}
         />
 
-        {(bannerSlides.length > 0 || destaquesDoDono.length > 0) && (
+        {(bannerSlides.length > 0 || maisPedidos.length > 0 || destaquesDoDono.length > 0) && (
           <div className="max-w-4xl mx-auto px-3 pb-2">
             {bannerSlides.length > 0 && (
               <CarrosselBanners
@@ -1553,16 +1544,8 @@ export default function CardapioPublico() {
               />
             )}
 
-            {destaquesDoDono.length > 0 && (
-              <>
-                <h2 className="text-[16px] sm:text-[17px] font-semibold mb-2 text-center tracking-tight">⭐ Destaques</h2>
-                <div className="mx-auto w-full max-w-[700px] flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                  {destaquesDoDono.map((p) => (
-                    <CardDestaque key={`top-${p.id}`} produto={p} onOpen={openAdd} />
-                  ))}
-                </div>
-              </>
-            )}
+            <FaixaProdutos titulo="Mais Pedidos" produtos={maisPedidos} onOpen={openAdd} />
+            <FaixaProdutos titulo="⭐ Destaques" produtos={destaquesDoDono} onOpen={openAdd} />
           </div>
         )}
       </header>
@@ -1638,7 +1621,7 @@ export default function CardapioPublico() {
                     <CardProduto
                       key={p.id}
                       produto={p}
-                      maisPedido={topSellers.has(p.id)}
+                      maisPedido={maisPedidosIds.has(p.id)}
                       mostrarMais={aberta}
                       cor={cfg.cor_primaria}
                       onOpen={openAdd}

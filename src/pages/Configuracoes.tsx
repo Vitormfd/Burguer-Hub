@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { type PrintConfig, readPrintConfig, savePrintConfig, printCashSummary } from "@/lib/print";
 import type { BairroTaxa, CarrosselSlide, Configuracao, HorarioFuncionamentoDia, IntegracaoPagamento, WhatsappLog, TipoMensagemWhatsapp } from "@/types/db";
+import MaisPedidosEditor, { type ProdutoMaisPedidoOpt } from "@/components/cardapio/MaisPedidosEditor";
 import { getCarrosselSlides, slidesToUrls } from "@/lib/carrossel";
 import { carregarTodasPromocoes, PROMOCAO_TIPO_LABELS, type Promocao } from "@/lib/promocoes";
 import { configureWhatsappWebhook } from "@/lib/whatsapp";
@@ -51,10 +52,6 @@ const SEM_VINCULO = "__none__";
 /** Igual ao default da coluna e ao fallback do robô (zapi-webhook/format.ts). */
 const MSG_LOJA_FECHADA_PADRAO = "🕐 Estamos fechados no momento.";
 
-interface ProdutoOpt {
-  id: string;
-  nome: string;
-}
 
 // --- helpers -----------------------------------------------------------------
 
@@ -257,7 +254,7 @@ export default function Configuracoes() {
   const { assinatura } = useAssinatura(true);
   const [cfg, setCfg] = useState<Configuracao | null>(null);
   const [bairros, setBairros] = useState<BairroTaxa[]>([]);
-  const [produtosOpt, setProdutosOpt] = useState<ProdutoOpt[]>([]);
+  const [produtosOpt, setProdutosOpt] = useState<ProdutoMaisPedidoOpt[]>([]);
   const [promocoesOpt, setPromocoesOpt] = useState<Promocao[]>([]);
   const [novoBairro, setNovoBairro] = useState("");
   const [novaTaxa, setNovaTaxa] = useState("");
@@ -361,7 +358,7 @@ export default function Configuracoes() {
     const [{ data: c }, { data: b }, { data: prod }] = await Promise.all([
       supabase.from("configuracoes").select("*").limit(1).maybeSingle(),
       supabase.from("bairros_taxas").select("*").order("nome"),
-      supabase.from("produtos").select("id, nome").order("nome"),
+      supabase.from("produtos").select("id, nome, imagem_url, disponivel, somente_local").order("nome"),
     ]);
     if (c) {
       const cfgData = c as unknown as Configuracao;
@@ -388,7 +385,7 @@ export default function Configuracoes() {
       .maybeSingle();
     setIntegracaoPagamento((pagamento as unknown as IntegracaoPagamento) || null);
     setBairros((b || []) as BairroTaxa[]);
-    setProdutosOpt((prod || []) as ProdutoOpt[]);
+    setProdutosOpt((prod || []) as ProdutoMaisPedidoOpt[]);
   };
 
   const loadLogs = async () => {
@@ -502,6 +499,7 @@ export default function Configuracoes() {
         endereco_estabelecimento: cfg.endereco_estabelecimento ?? null,
         carrossel_slides: getCarrosselSlides(cfg),
         carrossel_imagens: slidesToUrls(getCarrosselSlides(cfg)),
+        mais_pedidos_ids: cfg.mais_pedidos_ids ?? [],
         horario_funcionamento: normalizeWeeklySchedule(cfg) as any,
       })
       .eq("id", cfg.id);
@@ -919,6 +917,14 @@ export default function Configuracoes() {
                   <Input value={novaImagemCarrossel} onChange={(e) => setNovaImagemCarrossel(e.target.value)} placeholder="ou cole uma URL da imagem https://..." />
                   <Button type="button" variant="secondary" onClick={addCarouselByUrl}>Adicionar URL</Button>
                 </div>
+              </div>
+
+              <div className="md:col-span-2">
+                <MaisPedidosEditor
+                  produtos={produtosOpt}
+                  ids={cfg.mais_pedidos_ids ?? []}
+                  onChange={(ids) => setCfg({ ...cfg, mais_pedidos_ids: ids })}
+                />
               </div>
             </div>
           </Card>

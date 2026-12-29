@@ -59,6 +59,8 @@ export interface Conta {
   fechada_em: string | null;
   status: ContaStatus;
   total: number;
+  desconto?: number;
+  desconto_percentual?: number | null;
   modalidade_consumo?: ModalidadeConsumo;
   nome?: string | null;
   forma_pagamento?: FormaPagamento | null;

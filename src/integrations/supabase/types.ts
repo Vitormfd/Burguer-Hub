@@ -365,6 +365,8 @@ export type Database = {
       contas: {
         Row: {
           aberta_em: string
+          desconto: number
+          desconto_percentual: number | null
           fechada_em: string | null
           forma_pagamento: Database["public"]["Enums"]["compra_forma_pagamento"] | null
           id: string
@@ -377,6 +379,8 @@ export type Database = {
         }
         Insert: {
           aberta_em?: string
+          desconto?: number
+          desconto_percentual?: number | null
           fechada_em?: string | null
           forma_pagamento?: Database["public"]["Enums"]["compra_forma_pagamento"] | null
           id?: string
@@ -389,6 +393,8 @@ export type Database = {
         }
         Update: {
           aberta_em?: string
+          desconto?: number
+          desconto_percentual?: number | null
           fechada_em?: string | null
           forma_pagamento?: Database["public"]["Enums"]["compra_forma_pagamento"] | null
           id?: string

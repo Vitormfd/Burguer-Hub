@@ -36,6 +36,7 @@ import { pedidoEditavel } from "@/lib/pedidoEdit";
 import { Plus, Receipt, Clock, Printer, XCircle, AlertTriangle, Pencil, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { printReceipt, loadPrintAdicionaisPorItem } from "@/lib/print";
 import { itemPedidoSubtotal, refreshContaTotalInDb } from "@/lib/contaTotal";
+import { arredondarCentavos, calcularDescontoConta, type DescontoConta, type TipoDesconto } from "@/lib/descontoConta";
 
 type ItemAdicional = { nome: string; quantidade: number; preco_unitario: number };
 type ItemDetalhado = PedidoItem & { produto: Produto | null; adicionais: ItemAdicional[] };
@@ -99,6 +100,8 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
   const [cfg, setCfg] = useState<Configuracao | null>(null);
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>("dinheiro");
   const [trocoPara, setTrocoPara] = useState("");
+  const [descontoTipo, setDescontoTipo] = useState<TipoDesconto>("percentual");
+  const [descontoTexto, setDescontoTexto] = useState("");
 
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<{ tipo: "item" | "pedido"; pedido: PedidoComItens; item?: ItemDetalhado } | null>(null);
@@ -107,7 +110,7 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
   const [clienteDialogOpen, setClienteDialogOpen] = useState(false);
   const [clienteNome, setClienteNome] = useState("");
   const [clienteTelefone, setClienteTelefone] = useState("");
-  const [pendingCloseConta, setPendingCloseConta] = useState<{ valor: number; forma?: FormaPagamento } | null>(null);
+  const [pendingCloseConta, setPendingCloseConta] = useState<{ valor: number; forma?: FormaPagamento; desconto: DescontoConta } | null>(null);
 
   const load = useCallback(async () => {
     if (!mesa) return;
@@ -206,6 +209,12 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
     })();
   }, [mesa, load]);
 
+  // O desconto é de uma comanda só: não pode vazar para a próxima mesa aberta.
+  useEffect(() => {
+    setDescontoTipo("percentual");
+    setDescontoTexto("");
+  }, [mesa?.id, conta?.id]);
+
   useEffect(() => {
     if (!conta) return;
     const ch = supabase
@@ -217,13 +226,17 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
     return () => { supabase.removeChannel(ch); };
   }, [conta, load]);
 
-  const total = pedidos.reduce(
+  const subtotalConta = pedidos.reduce(
     (s, p) => s + p.itens.reduce((si, i) => si + itemPedidoSubtotal(i), 0),
     0,
   );
 
-  const pagamentosTotal = pagamentos.reduce((s, pagamento) => s + Number(pagamento.valor), 0);
-  const restante = Math.max(0, total - pagamentosTotal);
+  const desconto = calcularDescontoConta(subtotalConta, descontoTipo, descontoTexto);
+  const total = desconto.total;
+  const descontoRotulo = desconto.percentual != null ? `Desconto (${desconto.percentual.toLocaleString("pt-BR")}%)` : "Desconto";
+
+  const pagamentosTotal = arredondarCentavos(pagamentos.reduce((s, pagamento) => s + Number(pagamento.valor), 0));
+  const restante = Math.max(0, arredondarCentavos(total - pagamentosTotal));
 
   const valorDinheiroRegistrado = pagamentos
     .filter((pagamento) => pagamento.forma_pagamento === "dinheiro")
@@ -406,6 +419,8 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
           };
         })
         .filter((p) => p.itens.length > 0),
+      desconto: desconto.desconto,
+      desconto_percentual: desconto.percentual,
       total,
       pagamentos: pagamentos.length > 0 ? pagamentos.map((p) => ({ forma: p.forma_pagamento, valor: Number(p.valor) })) : undefined,
       forma_pagamento: pagamentos.length === 0 ? formaPagamento : undefined,
@@ -413,7 +428,7 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
     });
   };
 
-  const closeConta = async (valorFinal: number, forma?: FormaPagamento, telefone?: string, nome?: string) => {
+  const closeConta = async (valorFinal: number, forma?: FormaPagamento, telefone?: string, nome?: string, descontoAplicado?: DescontoConta) => {
     if (!conta || !mesa) return;
     setBusy(true);
     
@@ -452,6 +467,8 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
         status: "fechada",
         fechada_em: new Date().toISOString(),
         total: valorFinal,
+        desconto: descontoAplicado?.desconto ?? 0,
+        desconto_percentual: descontoAplicado?.percentual ?? null,
         forma_pagamento: forma ?? (pagamentos.length > 0 ? pagamentos[0].forma_pagamento : formaPagamento),
         troco_para: trocoVal,
       })
@@ -483,12 +500,16 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
   };
 
   const handleFechar = async () => {
+    if (desconto.erro) {
+      toast.error(desconto.erro);
+      return;
+    }
     if (pagamentos.length > 0 && pagamentosTotal !== total) {
       toast.error("O total dos pagamentos deve ser igual ao valor da conta");
       return;
     }
     if (!validarTroco()) return;
-    setPendingCloseConta({ valor: total, forma: pagamentos.length > 0 ? pagamentos[0].forma_pagamento : formaPagamento });
+    setPendingCloseConta({ valor: total, forma: pagamentos.length > 0 ? pagamentos[0].forma_pagamento : formaPagamento, desconto });
     setClienteDialogOpen(true);
   };
 
@@ -498,7 +519,8 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
       pendingCloseConta.valor,
       pagamentos.length > 0 ? undefined : pendingCloseConta.forma,
       clienteTelefone,
-      clienteNome
+      clienteNome,
+      pendingCloseConta.desconto
     );
   };
 
@@ -919,6 +941,50 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
           </ScrollArea>
 
           <div className="border-t bg-card p-4 space-y-3">
+            {/* Rola em telas baixas para os botões de fechar nunca saírem da tela. */}
+            <div className="max-h-[60dvh] overflow-y-auto -mx-1 px-1 pt-1 space-y-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="conta-desconto">Desconto</Label>
+                <div className="flex items-center gap-2">
+                  <ToggleGroup
+                    type="single"
+                    value={descontoTipo}
+                    onValueChange={(value) => {
+                      if (!value) return;
+                      setDescontoTipo(value as TipoDesconto);
+                      setDescontoTexto("");
+                    }}
+                    disabled={busy || !hasItensAtivos}
+                  >
+                    <ToggleGroupItem value="percentual" aria-label="Desconto em porcentagem" className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
+                      %
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="valor" aria-label="Desconto em reais" className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
+                      R$
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                  <Input
+                    id="conta-desconto"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    className="w-28 text-right"
+                    value={descontoTexto}
+                    onChange={(e) => setDescontoTexto(e.target.value)}
+                    placeholder={descontoTipo === "percentual" ? "Ex.: 10" : "Ex.: 5,00"}
+                    aria-invalid={!!desconto.erro}
+                    disabled={busy || !hasItensAtivos}
+                  />
+                </div>
+              </div>
+              {desconto.erro && <p className="text-xs text-destructive text-right" role="alert">{desconto.erro}</p>}
+              {desconto.desconto > 0 && (
+                <div className="space-y-1 text-sm text-muted-foreground">
+                  <div className="flex justify-between"><span>Subtotal</span><span>{brl(subtotalConta)}</span></div>
+                  <div className="flex justify-between text-emerald-700"><span>{descontoRotulo}</span><span>- {brl(desconto.desconto)}</span></div>
+                </div>
+              )}
+            </div>
             <div className="flex justify-between items-center">
               <span className="text-sm uppercase tracking-wider text-muted-foreground font-semibold">Total</span>
               <span className="font-display text-4xl text-primary">{brl(total)}</span>
@@ -1054,6 +1120,7 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
                 )}
               </div>
             </div>
+            </div>
             <div className="grid grid-cols-3 gap-2">
               <Button
                 variant="outline"
@@ -1065,7 +1132,7 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
               <Button variant="outline" onClick={handlePrint} disabled={!conta || !pedidos.length || busy}>
                 <Printer className="h-4 w-4 mr-1" /> Imprimir
               </Button>
-              <Button onClick={() => setConfirmFechar(true)} disabled={!conta || !hasItensAtivos || busy || (pagamentos.length > 0 && pagamentosTotal !== total)}>
+              <Button onClick={() => setConfirmFechar(true)} disabled={!conta || !hasItensAtivos || busy || !!desconto.erro || (pagamentos.length > 0 && pagamentosTotal !== total)}>
                 Fechar conta
               </Button>
             </div>
@@ -1149,7 +1216,8 @@ export default function ContaSheet({ mesa, onClose, onClosed }: { mesa: Mesa | n
           <AlertDialogHeader>
             <AlertDialogTitle className="font-display text-2xl">Fechar conta da mesa {mesa?.numero}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Total a cobrar: <span className="font-semibold text-foreground">{brl(total)}</span>.
+              Total a cobrar: <span className="font-semibold text-foreground">{brl(total)}</span>
+              {desconto.desconto > 0 && <> (desconto de {brl(desconto.desconto)} sobre {brl(subtotalConta)})</>}.{" "}
               {pagamentos.length > 0 ? (
                 <>Pagamentos: <span className="font-semibold text-foreground">{pagamentos.length} método(s)</span>.</>
               ) : (

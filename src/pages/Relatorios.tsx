@@ -112,7 +112,7 @@ async function fetchRangeData(ini: string, fim: string) {
       .lte("criado_em", fim),
     supabase
       .from("contas")
-      .select("id")
+      .select("id, desconto")
       .eq("status", "fechada")
       .gte("fechada_em", ini)
       .lte("fechada_em", fim),
@@ -208,6 +208,11 @@ async function fetchRangeData(ini: string, fim: string) {
       if (desconto > 0) addVenda(acc, EXTRA_DESCONTO, 1, -desconto);
     });
   }
+
+  (contasR.data || []).forEach((conta) => {
+    const desconto = Number(conta.desconto || 0);
+    if (desconto > 0) addVenda(acc, EXTRA_DESCONTO, 1, -desconto);
+  });
 
   const pedidos = faturamento.pedidos;
   const ticket = pedidos > 0 ? faturamento.total / pedidos : 0;

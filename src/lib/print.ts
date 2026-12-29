@@ -65,6 +65,9 @@ export interface PrintMesaData {
     criado_em: string;
     itens: PrintItem[];
   }>;
+  /** Desconto dado no fechamento da comanda, já abatido de `total`. */
+  desconto?: number;
+  desconto_percentual?: number | null;
   total: number;
   forma_pagamento?: string | null;
   troco_para?: number | null;
@@ -361,6 +364,11 @@ export function printReceipt(data: PrintData, config?: PrintConfig): void {
       body += renderItems(p.itens);
     });
     body += `<div class="sep"></div>`;
+    if (data.desconto && data.desconto > 0) {
+      const pct = data.desconto_percentual ? ` (${data.desconto_percentual.toLocaleString("pt-BR")}%)` : "";
+      body += `<div class="subtotal-line"><span>Subtotal</span><span>${brlPrint(data.total + data.desconto)}</span></div>`;
+      body += `<div class="subtotal-line"><span>Desconto${pct}</span><span>- ${brlPrint(data.desconto)}</span></div>`;
+    }
     body += `<div class="total-line"><span>TOTAL</span><span>${brlPrint(data.total)}</span></div>`;
     {
       const formaLabel: Record<string, string> = {

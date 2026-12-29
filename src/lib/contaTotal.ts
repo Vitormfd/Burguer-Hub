@@ -15,6 +15,7 @@ export function itemPedidoSubtotal(item: ItemLike): number {
   return Number(item.preco_unitario) * item.quantidade;
 }
 
+/** Só mexe em conta aberta: na fechada, o total já inclui o desconto dado no fechamento. */
 export async function refreshContaTotalInDb(
   contaId: string,
   client: SupabaseClient = supabase,
@@ -28,7 +29,7 @@ export async function refreshContaTotalInDb(
 
   const pedidosAtivos = (peds || []).filter((pedido) => pedido.status !== "cancelado" && !pedido.cancelado_em);
   if (!pedidosAtivos.length) {
-    const { error } = await client.from("contas").update({ total: 0 }).eq("id", contaId);
+    const { error } = await client.from("contas").update({ total: 0 }).eq("id", contaId).eq("status", "aberta");
     if (error) throw error;
     return 0;
   }
@@ -48,7 +49,11 @@ export async function refreshContaTotalInDb(
       .toFixed(2),
   );
 
-  const { error: updateError } = await client.from("contas").update({ total: novoTotal }).eq("id", contaId);
+  const { error: updateError } = await client
+    .from("contas")
+    .update({ total: novoTotal })
+    .eq("id", contaId)
+    .eq("status", "aberta");
   if (updateError) throw updateError;
 
   return novoTotal;

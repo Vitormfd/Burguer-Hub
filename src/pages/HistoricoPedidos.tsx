@@ -14,6 +14,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { fetchFaturamentoPeriodo } from "@/lib/faturamento";
 import { brl } from "@/lib/format";
+import { descontoDoPedido } from "@/lib/descontoConta";
 import { printReceipt, loadPrintAdicionaisPorItem, loadPrintDescontoPedido } from "@/lib/print";
 import { toast } from "sonner";
 import type { FormaPagamento, PedidoStatus, PedidoTipo, TipoEntrega } from "@/types/db";
@@ -35,6 +36,7 @@ interface PedidoHistoricoRow {
   criado_em: string;
   subtotal: number;
   desconto: number;
+  desconto_percentual: number | null;
   valor_desconto: number;
   total: number;
   cliente_nome: string | null;
@@ -190,13 +192,15 @@ export default function HistoricoPedidos() {
         .select("pedido_id, cliente_nome, cliente_telefone, taxa_entrega, forma_pagamento, pago")
         .in("pedido_id", pedidoIds),
       contaIds.length
-        ? supabase.from("contas").select("id, fechada_em, forma_pagamento, mesa_id, total, nome, modalidade_consumo, troco_para, conta_pagamentos(forma_pagamento, valor), mesas(numero)").in("id", contaIds)
+        ? supabase.from("contas").select("id, fechada_em, forma_pagamento, mesa_id, total, desconto, desconto_percentual, nome, modalidade_consumo, troco_para, conta_pagamentos(forma_pagamento, valor), mesas(numero)").in("id", contaIds)
         : Promise.resolve({ data: [] as Array<{
             id: string;
             fechada_em: string | null;
             forma_pagamento: FormaPagamento | null;
             mesa_id: string | null;
             total: number;
+            desconto: number;
+            desconto_percentual: number | null;
             nome: string | null;
             modalidade_consumo: "local" | "levar" | null;
             troco_para: number | null;
@@ -235,6 +239,7 @@ export default function HistoricoPedidos() {
       const desconto = Number(pedido.desconto || 0) + Number(pedido.valor_desconto || 0);
       const totalPedido = Number(pedido.total || 0);
       const totalCalculado = totalPedido > 0 ? totalPedido : Math.max(subtotal + taxa - desconto, subtotalItens + taxa - desconto, 0);
+      const descontoConta = pedido.status === "cancelado" ? 0 : descontoDoPedido(totalCalculado, conta);
 
       return {
         id: pedido.id,
@@ -243,9 +248,10 @@ export default function HistoricoPedidos() {
         status: pedido.status as PedidoStatus,
         criado_em: pedido.criado_em,
         subtotal,
-        desconto,
+        desconto: desconto + descontoConta,
+        desconto_percentual: conta?.desconto_percentual != null ? Number(conta.desconto_percentual) : null,
         valor_desconto: Number(pedido.valor_desconto || 0),
-        total: totalCalculado,
+        total: totalCalculado - descontoConta,
         cliente_nome: entrega?.cliente_nome || cliente?.nome || null,
         cliente_telefone: entrega?.cliente_telefone || cliente?.telefone || null,
         mesa_numero: conta?.mesas?.numero ?? null,
@@ -382,6 +388,8 @@ export default function HistoricoPedidos() {
             adicionais: i.adicionais,
           })),
         }],
+        desconto: row.desconto,
+        desconto_percentual: row.desconto_percentual,
         total: row.total,
         pagamentos: row.pagamentos?.length ? row.pagamentos : undefined,
         forma_pagamento: row.pagamentos?.length ? undefined : row.forma_pagamento,
